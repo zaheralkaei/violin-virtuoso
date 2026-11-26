@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Violin Virtuoso</title>
   <meta name="description" content="Open a violin score and watch a 3D violinist play it, with automatic fingering and bowing." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2c2 0 3 2 3 4v6c4 1 6 4 6 8 0 5-4 10-9 10S7 25 7 20c0-4 2-7 6-8V6c0-2 1-4 3-4z' fill='%23b85a1f'/%3E%3C/svg%3E" />
@@ -93,6 +93,13 @@
     <button id="noteToggle" class="chip mobile-only" aria-expanded="false">Note</button>
   </footer>
 
+  <dialog id="exportDlg" class="about">
+    <h2>Export the fingered score</h2>
+    <p>The MusicXML includes finger numbers, string numbers, position numerals and bow marks. Open it in MuseScore or any notation program.</p>
+    <p><button id="exDownload" class="btn">Download .musicxml</button> <button id="exCopy" class="btn">Copy MusicXML text</button> <span id="exMsg" class="small"></span></p>
+    <p class="small">If the download does not start (some embedded viewers block downloads), copy the text and save it in a file ending in .musicxml.</p>
+    <form method="dialog"><button class="btn ghost">Close</button></form>
+  </dialog>
   <dialog id="aboutDlg" class="about">
     <h2>Violin Virtuoso</h2>
     <p>Open a violin part in MusicXML and watch it played. Fingering comes from Kenji Noguchi's open-source <a href="https://github.com/knoguchi/violin-fingering" target="_blank" rel="noopener">violin-fingering</a> engine; bowing follows the rules of yonah_ag's <a href="https://musescore.org/en/node/364096" target="_blank" rel="noopener">Down and Up Bow Tracker</a>, rewritten here. Scores are drawn with <a href="https://opensheetmusicdisplay.org" target="_blank" rel="noopener">OpenSheetMusicDisplay</a>, 3D with three.js.</p>

@@ -9,13 +9,14 @@
     "test": "vitest run",
     "test:core": "cd vendor/violin-fingering && node --test",
     "samples": "node tools/make-samples.mjs",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "build:cdn": "vite build --mode cdn"
   },
   "license": "GPL-3.0-or-later",
   "dependencies": {
-    "jszip": "^3.10.2",
-    "opensheetmusicdisplay": "^3.0.0",
-    "three": "^0.187.0"
+    "jszip": "3.10.2",
+    "opensheetmusicdisplay": "3.0.0",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

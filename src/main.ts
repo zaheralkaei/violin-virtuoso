@@ -199,14 +199,18 @@ function wire() {
     const off = l.classList.toggle('no-score');
     $('toggleScore').setAttribute('aria-pressed', String(!off));
   };
-  $('export').onclick = () => {
-    if (!tl) return;
-    const out = annotateMusicXml(xml, partId, tl, { bowMarks: 'all', color: false, strings: true });
+  const exported = () => (tl ? annotateMusicXml(xml, partId, tl, { bowMarks: 'all', color: false, strings: true }) : '');
+  $('export').onclick = () => { if (tl) { $('exMsg').textContent = ''; $<HTMLDialogElement>('exportDlg').showModal(); } };
+  $('exDownload').onclick = () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.recordare.musicxml+xml' }));
+    a.href = URL.createObjectURL(new Blob([exported()], { type: 'application/vnd.recordare.musicxml+xml' }));
     a.download = `${(score?.title ?? 'score').replace(/[^\w\- ]+/g, '').trim() || 'score'} (fingered).musicxml`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  $('exCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(exported()); $('exMsg').textContent = 'Copied.'; }
+    catch { $('exMsg').textContent = 'Copying was blocked here; use Download instead.'; }
   };
   $('about').onclick = () => $<HTMLDialogElement>('aboutDlg').showModal();
   $('noteToggle').onclick = () => {

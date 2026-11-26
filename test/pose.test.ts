@@ -23,7 +23,7 @@ describe('geometry', () => {
 describe('pose solver', () => {
   for (const f of files) for (const level of ['beginner', 'advanced'] as const) {
     it(`${f} (${level}): arms reach, fingers land on their notes`, () => {
-      const tl = buildTimeline(parseMusicXml(readFileSync(`public/samples/${f}.musicxml`, 'utf8')), { level, overrides: {} });
+      const tl = buildTimeline(parseMusicXml(readFileSync(`public/samples/${f}.xml`, 'utf8')), { level, overrides: {} });
       const ps = new PoseSolver(tl);
       let worstLeft = 0, worstRight = 0;
       for (let t = 0; t < tl.duration; t += 0.05) {

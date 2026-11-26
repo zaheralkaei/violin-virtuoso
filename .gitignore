@@ -1,3 +1,4 @@
 node_modules
 dist
+dist-cdn
 .DS_Store

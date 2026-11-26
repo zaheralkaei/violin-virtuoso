@@ -1,21 +1,21 @@
 [
   {
-    "file": "twinkle.musicxml",
+    "file": "twinkle.xml",
     "title": "Twinkle, Twinkle, Little Star",
     "composer": "Traditional"
   },
   {
-    "file": "minuet-in-g.musicxml",
+    "file": "minuet-in-g.xml",
     "title": "Minuet in G (BWV Anh. 114)",
     "composer": "Christian Petzold"
   },
   {
-    "file": "g-major-scale.musicxml",
+    "file": "g-major-scale.xml",
     "title": "G Major Scale, Two Octaves",
     "composer": "Exercise"
   },
   {
-    "file": "shifting-study.musicxml",
+    "file": "shifting-study.xml",
     "title": "Shifting Study in D",
     "composer": "Violin Virtuoso"
   }

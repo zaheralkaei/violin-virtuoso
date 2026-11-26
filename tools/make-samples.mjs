@@ -110,7 +110,7 @@ function score({ title, composer, fifths, beats, beatType, tempo, measures }) {
 }
 
 const SAMPLES = {
-  'twinkle.musicxml': {
+  'twinkle.xml': {
     title: 'Twinkle, Twinkle, Little Star', composer: 'Traditional', fifths: 3, beats: 4, beatType: 4, tempo: 96,
     measures: [
       { notes: 'A4qv A4q E5q E5q', dyn: 'mf' }, 'F#5q F#5q E5h', 'D5q D5q C#5q C#5q', 'B4q B4q A4h',
@@ -118,7 +118,7 @@ const SAMPLES = {
       'A4q A4q E5q E5q', 'F#5q F#5q E5h', 'D5q D5q C#5q C#5q', 'B4q B4q A4h',
     ],
   },
-  'minuet-in-g.musicxml': {
+  'minuet-in-g.xml': {
     title: 'Minuet in G (BWV Anh. 114)', composer: 'Christian Petzold', fifths: 1, beats: 3, beatType: 4, tempo: 108,
     measures: [
       { notes: 'D5qv G4e( A4e) B4e( C5e)', dyn: 'mf', repeat: 'start' }, 'D5q G4q G4q', 'E5q C5e( D5e) E5e( F#5e)', 'G5q G4q G4q',
@@ -127,14 +127,14 @@ const SAMPLES = {
       'C5q D5e( C5e) B4e( A4e)', 'B4q C5e( B4e) A4e( G4e)', 'A4q B4e( A4e) G4e( F#4e)', { notes: 'G4hd', repeat: 'end' },
     ],
   },
-  'g-major-scale.musicxml': {
+  'g-major-scale.xml': {
     title: 'G Major Scale, Two Octaves', composer: 'Exercise', fifths: 1, beats: 4, beatType: 4, tempo: 84,
     measures: [
       { notes: 'G3qv A3q B3q C4q', dyn: 'mf' }, 'D4q E4q F#4q G4q', 'A4q B4q C5q D5q', 'E5q F#5q G5q F#5q',
       'E5q D5q C5q B4q', 'A4q G4q F#4q E4q', 'D4q C4q B3q A3q', 'G3w',
     ],
   },
-  'shifting-study.musicxml': {
+  'shifting-study.xml': {
     title: 'Shifting Study in D', composer: 'Violin Virtuoso', fifths: 2, beats: 4, beatType: 4, tempo: 72,
     measures: [
       { notes: 'D4e(v E4e F#4e G4e) A4e( B4e C#5e D5e)', dyn: 'p' },
