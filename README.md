@@ -2,7 +2,9 @@
 
 Open a violin score and watch a 3D violinist play it. The app works out a fingering (string, finger, position) and a bowing (direction, how much bow, which string level) for every note. It then plays the piece with sound, a moving score cursor, and close-up cameras on the fingerboard and the bow.
 
-Free software under the GNU GPL v3 (see `LICENSE`).
+**Idea: Zaher Alkaei.** Give violin students a teacher's-eye view of any piece: which string, which finger and which part of the bow to use for every note, played by a 3D violinist they can watch from every angle.
+
+Free software under the GNU GPL v3 (see `LICENSE`). The in-app **?** page is the full user guide.
 
 ## What it does
 
@@ -12,6 +14,8 @@ Free software under the GNU GPL v3 (see `LICENSE`).
 - **Bowing**: slurs are one bow, written bow marks are kept, otherwise strokes alternate, and pickups start up-bow. These rules come from yonah_ag's [Down and Up Bow Tracker](https://musescore.org/en/node/364096), rewritten here. The app adds bow distribution (how much bow each stroke uses, with retakes in rests), contact point and speed from dynamics, and flags for strokes that run out of bow or long downbeats that land on an up-bow.
 - **3D player**: the left hand is solved with inverse kinematics. Fingertips land where each note sounds on the string, lower fingers stay down, and shifts glide. The bow arm follows the stroke, the contact point and the string level.
 - **Cameras**: Fingerboard, Bow, Full, Player's eye and Free orbit, plus a split view and an auto-director. Scroll or use + and − to zoom.
+- **Teaching aids**: a fingering map (the fingerboard from above, with the note played, fingers held down and the next note), a bow meter (frog to tip, the part of the bow each stroke uses, direction, contact point), one colour per finger everywhere (0 open white, 1 blue, 2 green, 3 amber, 4 red), finger rings on the fingertips, string names on the fingerboard, the sounding string lit, and the next finger shown as a ghost.
+- **Model**: a carved, arched violin with spruce and flamed-maple textures, purfling, f-holes, a swept scroll, pegs, fine tuner, chin rest and shoulder rest; a bow with tapered stick, frog, winding and hatchet head; a player whose jaw rests on the chin rest. All built in code, lit with soft studio reflections.
 - **Practise**: tempo from 25% to 150% without changing pitch, A–B loop, metronome, and note-by-note stepping (← and →).
 - **Edit**: change any note's string, finger or bow direction, or pick one of the suggested alternatives. The rest of the phrase is re-planned around your change.
 - **Export** the score with fingerings, position numerals, string numbers and bow marks as MusicXML, ready to open in MuseScore.
@@ -37,9 +41,9 @@ If you cloned without `--recursive`, run `git submodule update --init` to fetch 
 | `src/score` | MusicXML parser, repeat expansion and tie merging (`musicxml.ts`); writes marks back into MusicXML (`annotate.ts`) |
 | `src/engines` | Fingering adapter around the vendored engine, bowing engine, and timeline builder. Runs in a Web Worker |
 | `src/pose` | `PoseSolver.solve(t)`: violin geometry, hand shapes, finger FABRIK, two-bone arm IK, bow placement. A pure function of time |
-| `src/render` | three.js models built from primitives (no third-party assets), camera rigs, split view and overlays |
+| `src/render` | three.js models built in code (`models.ts`), procedural wood and floor textures (`textures.ts`), camera rigs, split view and overlays (`stage.ts`) |
 | `src/audio` | Web Audio synthesis and the master clock everything follows |
-| `src/ui` | Score view (OpenSheetMusicDisplay) and styles; `src/main.ts` wires it together |
+| `src/ui` | Score view (OpenSheetMusicDisplay), fingering map and bow meter (`hud.ts`), styles; `src/main.ts` wires it together |
 | `vendor/violin-fingering` | The fingering engine, as a git submodule, unchanged. A Vite plugin serves it as an ES module |
 | `tools/make-samples.mjs` | Generates the bundled public-domain sample pieces |
 
@@ -55,6 +59,7 @@ Everything downstream reads one object, the Performance Timeline (`src/engines/t
 
 ## Credits
 
+- Idea: Zaher Alkaei.
 - Fingering engine: Kenji Noguchi, [violin-fingering](https://github.com/knoguchi/violin-fingering), GPL-3.0.
 - Bowing rules: after yonah_ag's Down and Up Bow Tracker for MuseScore (rules reimplemented; no code copied).
 - Score rendering: [OpenSheetMusicDisplay](https://github.com/opensheetmusicdisplay/opensheetmusicdisplay), BSD-3-Clause.

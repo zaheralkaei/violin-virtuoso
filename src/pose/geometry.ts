@@ -62,3 +62,38 @@ export const FINGER_OFFSETS = [0, 2, 3, 5];
 export function anchorForPosition(pos: number): number {
   return 2 + (pos - 1) * 1.75;
 }
+
+/** Top of the chin rest, on the G side of the tailpiece. */
+export const CHINREST_TOP = new Vector3(0.452, -0.046, -0.004);
+
+// ---- Body outline and arching (shared by the model and anything placed on the top) ----
+/** Half widths of the body outline at x (from the upper bout to the lower bout). */
+export const BODY_HALF: [number, number][] = [
+  [0.137, 0], [0.141, 0.04], [0.153, 0.066], [0.175, 0.081], [0.205, 0.085], [0.235, 0.078],
+  [0.258, 0.064], [0.272, 0.056], [0.29, 0.053], [0.308, 0.056], [0.322, 0.066], [0.342, 0.088],
+  [0.37, 0.1], [0.405, 0.104], [0.44, 0.099], [0.468, 0.08], [0.484, 0.05], [0.491, 0.02], [0.492, 0],
+];
+export const BODY_CX = 0.3145, BODY_HL = 0.1775, TOP_EDGE = -0.022, ARCH = 0.0115;
+export function halfWidthAt(x: number): number {
+  const h = BODY_HALF;
+  if (x <= h[0][0]) return 0.001;
+  for (let i = 1; i < h.length; i++) {
+    if (x <= h[i][0]) {
+      const f = (x - h[i - 1][0]) / (h[i][0] - h[i - 1][0]);
+      return Math.max(0.001, h[i - 1][1] + (h[i][1] - h[i - 1][1]) * f);
+    }
+  }
+  return 0.001;
+}
+/** Height of the arched top above its edge at (x, y): full in the middle, with a shallow
+ *  channel just inside the edge, as on a carved violin. */
+export function archAt(x: number, y: number, height = ARCH): number {
+  const r = Math.min(1, Math.hypot((x - BODY_CX) / BODY_HL, y / halfWidthAt(x)));
+  const dome = Math.pow(Math.max(0, 1 - r * r), 0.75);
+  const channel = 0.1 * Math.exp(-(((r - 0.9) / 0.05) ** 2));
+  return height * Math.max(0, dome - channel);
+}
+/** Surface of the top plate. */
+export function topZ(x: number, y: number): number {
+  return TOP_EDGE + archAt(x, y);
+}

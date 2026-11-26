@@ -11,6 +11,8 @@ import { annotateMusicXml } from './score/annotate';
 import { guessViolinPart, listParts, loadMusicXmlText, parseMusicXml } from './score/musicxml';
 import type { Score } from './score/types';
 import { ScoreView } from './ui/score';
+import { Hud } from './ui/hud';
+import { FINGER_COLORS } from './render/models';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -60,6 +62,7 @@ const engines = new Engines();
 const audio = new AudioEngine();
 const stage = new Stage($('stage'));
 const scoreView = new ScoreView($('osmd'));
+const hud = new Hud($('hud'));
 let xml = '';
 let partId: string | undefined;
 let score: Score | null = null;
@@ -213,6 +216,9 @@ function wire() {
     catch { $('exMsg').textContent = 'Copying was blocked here; use Download instead.'; }
   };
   $('about').onclick = () => $<HTMLDialogElement>('aboutDlg').showModal();
+  document.querySelectorAll<HTMLButtonElement>('.about-nav button').forEach((b) => {
+    b.onclick = () => document.getElementById(b.dataset.go!)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   $('noteToggle').onclick = () => {
     const open = $('inspector').classList.toggle('open');
     $('noteToggle').setAttribute('aria-expanded', String(open));
@@ -254,6 +260,13 @@ function wire() {
   $('auto').onclick = toggleAuto;
   $('zoomIn').onclick = () => stage.views.forEach((v) => stage.zoomBy(v, 0.85));
   $('zoomOut').onclick = () => stage.views.forEach((v) => stage.zoomBy(v, 1.18));
+  const small = window.innerWidth < 700;
+  document.querySelectorAll<HTMLInputElement>('[data-hud]').forEach((cb) => {
+    const key = cb.dataset.hud === 'map' ? 'showMap' : 'showMeter';
+    if (small && cb.dataset.hud === 'map') cb.checked = false;
+    hud[key] = cb.checked;
+    cb.onchange = () => { hud[key] = cb.checked; hud.invalidate(); };
+  });
   document.querySelectorAll<HTMLInputElement>('[data-ov]').forEach((cb) => {
     cb.onchange = () => { (stage.overlays as unknown as Record<string, boolean>)[cb.dataset.ov!] = cb.checked; };
   });
@@ -335,7 +348,7 @@ function syncViewUi() {
   $('split').setAttribute('aria-pressed', String(views.length === 2));
   const labels = $('paneLabels');
   if (views.length < 2) { labels.innerHTML = ''; return; }
-  labels.innerHTML = stage.paneRects.map((r, i) => `<div class="pane-label" style="left:${r.x}px;top:${r.y}px"><select data-pane="${i}" aria-label="View for pane ${i + 1}">${VIEWS.map((v) => `<option value="${v.name}"${v.name === r.view ? ' selected' : ''}>${v.label}</option>`).join('')}</select></div>`).join('');
+  labels.innerHTML = stage.paneRects.map((r, i) => `<div class="pane-label" style="left:${r.x + r.w / 2}px;top:${r.y}px"><select data-pane="${i}" aria-label="View for pane ${i + 1}">${VIEWS.map((v) => `<option value="${v.name}"${v.name === r.view ? ' selected' : ''}>${v.label}</option>`).join('')}</select></div>`).join('');
   labels.querySelectorAll<HTMLSelectElement>('select').forEach((s) => { s.onchange = () => { stage.setView(Number(s.dataset.pane), s.value as ViewName); syncViewUi(); }; });
 }
 new ResizeObserver(() => syncViewUi()).observe($('stage'));
@@ -343,7 +356,7 @@ new ResizeObserver(() => syncViewUi()).observe($('stage'));
 // ---------- Per-note UI ----------
 function describe(n: NoteEvent) {
   const names = n.pitches.map((p, i) => noteName(p, (score?.notes[n.index]?.spell[i] ?? 0) < 0)).join(' + ');
-  const fingers = n.unsolved ? 'out of range' : n.pitches.map((_, i) => `${n.fingers[i] === 0 ? 'open' : `finger ${n.fingers[i]}`} on ${STRING_NAMES[n.strings[i]]}`).join(', ');
+  const fingers = n.unsolved ? 'out of range' : n.pitches.map((_, i) => `<b style="color:${FINGER_COLORS[n.fingers[i]]}">${n.fingers[i] === 0 ? 'open' : `finger ${n.fingers[i]}`}</b> on ${STRING_NAMES[n.strings[i]]}`).join(', ');
   return { names, fingers };
 }
 
@@ -386,6 +399,7 @@ function frame(now: number) {
       if (stage.views.length !== 1 || stage.views[0] !== v) { stage.setViews([v]); syncViewUi(); }
     }
     stage.update(pose, dt);
+    hud.update(pose);
     currentIdx = Math.max(0, solver.noteIndexAt(t));
     if (currentIdx !== shownIdx) {
       shownIdx = currentIdx;

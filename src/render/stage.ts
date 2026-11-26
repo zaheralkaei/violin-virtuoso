@@ -2,10 +2,12 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { PerformanceTimeline } from '../engines/types';
-import { HAIR_LENGTH, L, TIP_RADIUS } from '../pose/geometry';
+import { FINGERBOARD_END, HAIR_LENGTH, L, TIP_RADIUS, stringAngle, stringPoint } from '../pose/geometry';
 import { RIG, type Pose } from '../pose/solve';
-import { buildBow, buildBowHand, buildPlayer, buildViolin, MATS } from './models';
+import { buildBow, buildBowHand, buildPlayer, buildViolin, FINGER_COLORS, MATS } from './models';
+import { backdrop, floorTexture } from './textures';
 
 export type ViewName = 'fingerboard' | 'bow' | 'full' | 'eye' | 'free';
 export const VIEWS: { name: ViewName; label: string; key: string }[] = [
@@ -16,7 +18,7 @@ export const VIEWS: { name: ViewName; label: string; key: string }[] = [
   { name: 'free', label: 'Free orbit', key: '5' },
 ];
 
-export interface Overlays { fingers: boolean; strings: boolean; ghost: boolean; bowArrow: boolean; bowMarker: boolean }
+export interface Overlays { fingers: boolean; colours: boolean; strings: boolean; names: boolean; ghost: boolean; bowArrow: boolean; bowMarker: boolean }
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -28,7 +30,8 @@ export class Stage {
   private violin = buildViolin();
   private bow = buildBow();
   private bowHand = buildBowHand();
-  private player = buildPlayer(RIG);
+  private player = buildPlayer();
+  private nameSprites: THREE.Sprite[] = [];
   private panes: Pane[] = [];
   private freeCam = new THREE.PerspectiveCamera(40, 1, 0.01, 50);
   private orbit: OrbitControls;
@@ -39,7 +42,7 @@ export class Stage {
   private arrow: THREE.Sprite;
   private handX = 0.05;
   private clock = 0;
-  overlays: Overlays = { fingers: true, strings: true, ghost: true, bowArrow: true, bowMarker: true };
+  overlays: Overlays = { fingers: true, colours: true, strings: true, names: true, ghost: true, bowArrow: true, bowMarker: true };
   private tl: PerformanceTimeline | null = null;
 
   constructor(private container: HTMLElement) {
@@ -54,10 +57,14 @@ export class Stage {
     container.appendChild(this.renderer.domElement);
 
     const s = this.scene;
-    s.background = new THREE.Color(0x14161b);
-    s.fog = new THREE.Fog(0x14161b, 4, 9);
-    s.add(new THREE.HemisphereLight(0xdfe8ff, 0x3b3128, 1.1));
-    const key = new THREE.DirectionalLight(0xfff1e0, 2.4);
+    s.background = backdrop();
+    s.fog = new THREE.Fog(0x161a21, 5, 11);
+    // Soft studio reflections on the varnish, metal and strings.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    s.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    s.environmentIntensity = 0.42;
+    s.add(new THREE.HemisphereLight(0xdfe8ff, 0x3b3128, 0.55));
+    const key = new THREE.DirectionalLight(0xfff1e0, 2.6);
     key.position.set(-1.2, 3.0, 2.2);
     key.target.position.set(0.05, 1.2, 0.2);
     key.castShadow = true;
@@ -66,10 +73,13 @@ export class Stage {
     key.shadow.bias = -0.0002;
     key.shadow.normalBias = 0.025;
     s.add(key, key.target);
-    const rim = new THREE.DirectionalLight(0x9fc4ff, 0.9);
-    rim.position.set(1.5, 2.2, -1.5);
+    const rim = new THREE.DirectionalLight(0xa9ccff, 1.4);
+    rim.position.set(1.5, 2.4, -1.8);
     s.add(rim);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(3.2, 64), new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.95 }));
+    const fill = new THREE.DirectionalLight(0xffe2c4, 0.6);
+    fill.position.set(1.8, 1.4, 1.6);
+    s.add(fill);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(3.4, 72), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.9 }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     s.add(floor);
@@ -86,8 +96,19 @@ export class Stage {
     for (let i = 0; i < 6; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
       sp.renderOrder = 10;
-      sp.scale.setScalar(0.013);
+      sp.scale.setScalar(0.0155);
       this.labels.push(sp);
+      s.add(sp);
+    }
+    // String names, just before the end of the fingerboard.
+    for (let i = 0; i < 4; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture('GDAE'[i], 'name'), depthTest: false, transparent: true }));
+      sp.renderOrder = 9;
+      sp.scale.setScalar(0.0085);
+      const p = stringPoint(stringAngle(i), FINGERBOARD_END - 0.008);
+      p.z += 0.0075;
+      sp.position.copy(p.applyMatrix4(RIG.violin));
+      this.nameSprites.push(sp);
       s.add(sp);
     }
     this.arrow = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
@@ -172,7 +193,7 @@ export class Stage {
     this.layout();
   }
 
-  private texture(text: string, kind: 'finger' | 'open' | 'down' | 'up'): THREE.Texture {
+  private texture(text: string, kind: 'finger' | 'open' | 'down' | 'up' | 'name'): THREE.Texture {
     const key = kind + text;
     let t = this.textures.get(key);
     if (t) return t;
@@ -190,13 +211,20 @@ export class Stage {
       ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.font = '600 50px system-ui, sans-serif'; ctx.textBaseline = 'middle';
       ctx.fillText(kind === 'down' ? 'down' : 'up', 118, 68);
+    } else if (kind === 'name') {
+      c.width = c.height = 128;
+      ctx.fillStyle = 'rgba(10,14,22,0.72)';
+      ctx.beginPath(); ctx.arc(64, 64, 52, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 72px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 64, 68);
     } else {
       c.width = c.height = 128;
-      ctx.fillStyle = kind === 'open' ? '#ffffff' : '#39b8ff';
+      ctx.fillStyle = kind === 'open' ? FINGER_COLORS[0] : FINGER_COLORS[Number(text)] ?? '#39b8ff';
       ctx.beginPath(); ctx.arc(64, 64, 58, 0, Math.PI * 2); ctx.fill();
       ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.stroke();
-      ctx.fillStyle = kind === 'open' ? '#0b0f16' : '#ffffff';
-      ctx.font = '700 84px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = kind === 'open' || text === '3' ? '#0b0f16' : '#ffffff';
+      ctx.font = '800 84px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(text, 64, 70);
     }
     t = new THREE.CanvasTexture(c);
@@ -207,38 +235,17 @@ export class Stage {
 
   update(pose: Pose, dt: number) {
     this.clock += dt;
-    const P = this.player;
-    P.lUpper.set(pose.leftArm.shoulder, pose.leftArm.elbow);
-    P.lFore.set(pose.leftArm.elbow, pose.leftArm.wrist);
-    P.rUpper.set(pose.rightArm.shoulder, pose.rightArm.elbow);
-    P.rFore.set(pose.rightArm.elbow, pose.rightArm.wrist);
-    const lh = pose.left;
-    P.lWrist.set(lh.wrist, lh.palm);
-    const kMid = lh.knuckles[1].clone().lerp(lh.knuckles[2], 0.5);
-    P.lPalm.position.copy(lh.palm.clone().lerp(kMid, 0.45));
-    P.lPalm.lookAt(kMid);
-    P.lPalm.scale.set(0.017, 0.03, 0.04);
-    const side = lh.knuckles[3].clone().sub(lh.knuckles[0]).normalize();
-    const fwd = kMid.clone().sub(lh.palm).normalize();
-    const normal = new THREE.Vector3().crossVectors(fwd, side).normalize();
-    P.lPalm.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(normal, side, fwd));
-    lh.fingers.forEach((ch, i) => {
-      P.lFingers[i][0].set(lh.knuckles[i], ch[1]);
-      P.lFingers[i][1].set(ch[1], ch[2]);
-      P.lFingers[i][2].set(ch[2], ch[3]);
-    });
-    P.lThumb[0].set(lh.thumb[0], lh.thumb[1]);
-    P.lThumb[1].set(lh.thumb[1], lh.thumb[2]);
+    this.player.poseArms(pose.leftArm, pose.rightArm, pose.rightArm.wrist);
+    const playing = pose.current && !pose.current.unsolved ? pose.current.fingers : [];
+    this.player.poseLeftHand(pose.left, pose.left.pressed.map((p, i) => this.overlays.colours && p && playing.includes(i + 1)));
 
     this.bow.group.matrix.copy(pose.bowMatrix);
     this.bow.group.matrixWorldNeedsUpdate = true;
     this.bow.marker.position.set(pose.bowPoint * HAIR_LENGTH, 0.0012, 0);
     this.bow.marker.visible = this.overlays.bowMarker && !pose.bowLifted;
 
-    this.violin.strings.forEach((m, i) => {
-      m.material = this.overlays.strings && pose.activeStrings.includes(i) ? MATS.stringActive : MATS.string;
-      for (const c of m.caps) c.material = m.material;
-    });
+    this.violin.strings.forEach((m, i) => m.setMaterial(this.overlays.strings && pose.activeStrings.includes(i) ? MATS.stringActive : MATS.strings[i]));
+    for (const sp of this.nameSprites) sp.visible = this.overlays.names;
     this.labels.forEach((sp, i) => {
       const lab = pose.labels[i];
       sp.visible = this.overlays.fingers && !!lab;
@@ -252,7 +259,7 @@ export class Stage {
       this.arrow.material.needsUpdate = true;
       const up = V3(0, 0, 1).applyQuaternion(RIG.violinRot);
       const towardsE = V3(0, 1, 0).applyQuaternion(RIG.violinRot);
-      this.arrow.position.copy(pose.contactWorld).addScaledVector(up, 0.06).addScaledVector(towardsE, 0.03);
+      this.arrow.position.copy(pose.contactWorld).addScaledVector(up, 0.028).addScaledVector(towardsE, 0.085);
     }
 
     // Cameras follow smoothly.
@@ -286,12 +293,12 @@ export class Stage {
         return { pos, target, up: vdir(0, 1, 0), fov: 38 };
       }
       case 'bow': {
-        const target = vw(L - 0.05, -0.02, 0.0);
-        const pos = target.clone().add(vdir(-0.1, 0.34, 0.2).multiplyScalar(z));
-        return { pos, target, up: vdir(0, 0, 1), fov: 40 };
+        const target = vw(L - 0.055, 0.0, 0.004);
+        const pos = target.clone().add(vdir(-0.13, 0.27, 0.045).multiplyScalar(z));
+        return { pos, target, up: vdir(0, 0, 1), fov: 34 };
       }
       case 'eye': {
-        const pos = RIG.head.clone().add(V3(0.0, 0.055, 0.06));
+        const pos = RIG.eye.clone();
         const target = vw(0.17, 0.02, 0);
         pos.lerp(target, 1 - z);
         return { pos, target, up: V3(0, 1, 0), fov: 58 };
@@ -310,6 +317,8 @@ export class Stage {
     for (const pane of this.panes) {
       const r = pane.rect;
       const cam = pane.view === 'free' ? this.freeCam : pane.cam;
+      // Cut-away: the head would block the bow close-up and sits on the eye camera.
+      this.player.head.visible = pane.view !== 'bow' && pane.view !== 'eye';
       cam.aspect = r.w / Math.max(1, r.h);
       cam.updateProjectionMatrix();
       this.renderer.setViewport(r.x, h - r.y - r.h, r.w, r.h);

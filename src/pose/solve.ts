@@ -2,10 +2,10 @@
 // Left hand: palm from the hand position, fingers by FABRIK to points on the strings,
 // arm by analytic two-bone IK. Bow: rigid, placed from stroke, contact point and string level.
 
-import { Matrix4, Quaternion, Vector3 } from 'three';
+import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import type { BowStroke, NoteEvent, PerformanceTimeline } from '../engines/types';
 import {
-  FINGER_OFFSETS, HAIR_LENGTH, L, OPEN_PITCH, anchorForPosition, contactX, pressedTip, stopDistance,
+  CHINREST_TOP, FINGER_OFFSETS, HAIR_LENGTH, L, OPEN_PITCH, anchorForPosition, contactX, pressedTip, stopDistance,
   stringAngle, stringPoint,
 } from './geometry';
 
@@ -18,7 +18,6 @@ export const FOREARM = 0.27;
 export const RIG = (() => {
   const leftShoulder = v(0.165, 1.415, 0.0);
   const rightShoulder = v(-0.175, 1.405, 0.0);
-  const head = v(0.035, 1.6, 0.045);
   // Violin placement: the tail end rests under the chin at the left collarbone,
   // the scroll points forward-left, the instrument is tilted with the E side lower.
   const ex = v(-0.46, -0.07, -0.885).normalize(); // nut -> bridge
@@ -32,7 +31,12 @@ export const RIG = (() => {
   const tailWorld = v(0.085, 1.455, 0.075);
   const origin = tailWorld.clone().sub(tail.clone().applyMatrix4(new Matrix4().makeBasis(ex, ey, ez)));
   violin.setPosition(origin);
-  return { leftShoulder, rightShoulder, head, violin, violinRot: new Quaternion().setFromRotationMatrix(violin) };
+  // Head: turned left, looking down the strings, tilted so the jaw rests on the chin rest.
+  const headQuat = new Quaternion().setFromEuler(new Euler(0.34, 0.5, -0.2, 'YXZ'));
+  const chinWorld = CHINREST_TOP.clone().applyMatrix4(violin).add(v(0, 0.006, 0));
+  const head = chinWorld.clone().sub(v(0.018, -0.108, 0.046).applyQuaternion(headQuat));
+  const eye = head.clone().add(v(0, 0.022, 0.08).applyQuaternion(headQuat));
+  return { leftShoulder, rightShoulder, head, headQuat, eye, violin, violinRot: new Quaternion().setFromRotationMatrix(violin) };
 })();
 
 export const FINGER_SEGMENTS = [

@@ -1,198 +1,419 @@
 // Procedural models: violin and bow (in their own frames, see pose/geometry.ts) and a
-// stylised player whose limbs are drawn between joint positions from the pose solver.
-// Built from primitives so the app ships with no third-party assets.
+// player whose limbs and hands are drawn between joint positions from the pose solver.
+// Everything is built from code (no third-party assets).
 
 import * as THREE from 'three';
-import { BRIDGE_R, FINGERBOARD_END, HAIR_LENGTH, L, STICK_OFFSET, stringAngle, stringPoint } from '../pose/geometry';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {
+  BODY_CX, BODY_HALF, CHINREST_TOP, FINGERBOARD_END, HAIR_LENGTH, L, STICK_OFFSET, TOP_EDGE,
+  archAt, stringAngle, stringPoint, topZ,
+} from '../pose/geometry';
+import type { ArmPose, HandPose } from '../pose/solve';
+import { RIG } from '../pose/solve';
+import { flamedMaple, spruceTop, straightGrain } from './textures';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
+/** Colours used for finger numbers everywhere (labels, fingertips, map, inspector). */
+export const FINGER_COLORS = ['#f4f1ea', '#2f9bff', '#22c55e', '#f59e0b', '#f0506e'];
+
+const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
 export const MATS = {
-  varnish: new THREE.MeshStandardMaterial({ color: 0xa4521c, roughness: 0.32, metalness: 0.05 }),
-  varnishDark: new THREE.MeshStandardMaterial({ color: 0x6e3412, roughness: 0.4 }),
-  maple: new THREE.MeshStandardMaterial({ color: 0xd9b27c, roughness: 0.6 }),
-  ebony: new THREE.MeshStandardMaterial({ color: 0x1b1714, roughness: 0.62 }),
-  hole: new THREE.MeshBasicMaterial({ color: 0x0b0705 }),
-  string: new THREE.MeshStandardMaterial({ color: 0xc9c4b8, roughness: 0.25, metalness: 0.8 }),
-  stringActive: new THREE.MeshStandardMaterial({ color: 0x39b8ff, emissive: 0x1a7fd0, emissiveIntensity: 1.2, roughness: 0.3 }),
-  hair: new THREE.MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.9 }),
-  stick: new THREE.MeshStandardMaterial({ color: 0x5a2a12, roughness: 0.35 }),
-  pearl: new THREE.MeshStandardMaterial({ color: 0xe8f0f0, roughness: 0.2, metalness: 0.3 }),
-  silver: new THREE.MeshStandardMaterial({ color: 0xcfd3d6, roughness: 0.25, metalness: 0.9 }),
-  skin: new THREE.MeshStandardMaterial({ color: 0xe0b393, roughness: 0.7 }),
-  skinDark: new THREE.MeshStandardMaterial({ color: 0xcf9f7f, roughness: 0.7 }),
-  shirt: new THREE.MeshStandardMaterial({ color: 0x2f3a4a, roughness: 0.85 }),
-  trousers: new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.9 }),
-  hairCap: new THREE.MeshStandardMaterial({ color: 0x2a1d16, roughness: 0.8 }),
+  top: new THREE.MeshPhysicalMaterial({ map: spruceTop(), roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.25 }),
+  maple: new THREE.MeshPhysicalMaterial({ map: flamedMaple(3), roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.3 }),
+  mapleRibs: new THREE.MeshPhysicalMaterial({ map: flamedMaple(9), roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.3 }),
+  edge: std({ color: 0x5a2309, roughness: 0.45 }),
+  bridge: std({ map: straightGrain('#e6c48f', 'rgba(140,90,40,A)', 4), roughness: 0.7 }),
+  ebony: std({ color: 0x15120f, roughness: 0.5 }),
+  hole: new THREE.MeshBasicMaterial({ color: 0x0a0604, side: THREE.DoubleSide }),
+  inside: std({ color: 0x2a1205, roughness: 0.9 }),
+  purfling: std({ color: 0x120a06, roughness: 0.6 }),
+  strings: [
+    std({ color: 0xd6d9dc, roughness: 0.28, metalness: 0.9 }), // G: silver wound
+    std({ color: 0xbec5cb, roughness: 0.3, metalness: 0.85 }), // D: aluminium
+    std({ color: 0xc9bfa6, roughness: 0.32, metalness: 0.7 }), // A
+    std({ color: 0xe3c06a, roughness: 0.22, metalness: 0.95 }), // E: gold-plated steel
+  ],
+  silk: [0xb3262e, 0x1f6f43, 0x8a6b1d, 0x5b3a8c].map((c) => std({ color: c, roughness: 0.8 })),
+  stringActive: std({ color: 0x39b8ff, emissive: 0x1a86e0, emissiveIntensity: 1.6, roughness: 0.3 }),
+  hair: std({ color: 0xf2ede0, roughness: 0.95 }),
+  stick: new THREE.MeshPhysicalMaterial({ map: straightGrain('#6a2a10', 'rgba(30,8,2,A)', 8), roughness: 0.35, clearcoat: 0.5 }),
+  pearl: std({ color: 0xeef4f2, roughness: 0.15, metalness: 0.25, emissive: 0x223333, emissiveIntensity: 0.2 }),
+  silver: std({ color: 0xd4d8dc, roughness: 0.2, metalness: 1 }),
+  leather: std({ color: 0x3a2414, roughness: 0.85 }),
+  bone: std({ color: 0xf3ead6, roughness: 0.5 }),
+  rest: std({ color: 0x2b2d31, roughness: 0.6 }),
+  restPad: std({ color: 0x3a3d43, roughness: 0.95 }),
+  skin: std({ color: 0xe2b495, roughness: 0.62 }),
+  skinShade: std({ color: 0xd19f80, roughness: 0.66 }),
+  lips: std({ color: 0xb8706a, roughness: 0.6 }),
+  nail: std({ color: 0xf0cfc2, roughness: 0.35 }),
+  eyeWhite: std({ color: 0xf3f1ec, roughness: 0.3 }),
+  iris: std({ color: 0x3b2a1e, roughness: 0.3 }),
+  hairMat: std({ color: 0x2b1d15, roughness: 0.75 }),
+  shirt: std({ color: 0x24324a, roughness: 0.82 }),
+  shirtDark: std({ color: 0x1c2739, roughness: 0.85 }),
+  collar: std({ color: 0xe9e6df, roughness: 0.8 }),
+  trousers: std({ color: 0x202228, roughness: 0.9 }),
+  shoes: std({ color: 0x0f0f10, roughness: 0.4 }),
   ghost: new THREE.MeshBasicMaterial({ color: 0x39b8ff, transparent: true, opacity: 0.35, depthWrite: false }),
   contact: new THREE.MeshBasicMaterial({ color: 0xffb020 }),
+  fingerRing: FINGER_COLORS.map((c) => new THREE.MeshBasicMaterial({ color: c })),
 };
 
 /** A capsule drawn between two points; call set(a, b) each frame. */
 export class Limb extends THREE.Mesh {
-  constructor(radius: number, material: THREE.Material, radius2 = radius) {
-    const g = new THREE.CylinderGeometry(radius2, radius, 1, 14, 1, true);
+  caps: THREE.Mesh[];
+  private static up = V3(0, 1, 0);
+  constructor(radius: number, material: THREE.Material, radius2 = radius, segs = 16) {
+    const g = new THREE.CylinderGeometry(radius2, radius, 1, segs, 1, true);
     g.translate(0, 0.5, 0);
     super(g, material);
-    const capA = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), material);
-    const capB = new THREE.Mesh(new THREE.SphereGeometry(radius2, 14, 10), material);
+    const capA = new THREE.Mesh(new THREE.SphereGeometry(radius, segs, 10), material);
+    const capB = new THREE.Mesh(new THREE.SphereGeometry(radius2, segs, 10), material);
     capB.position.y = 1;
     this.add(capA, capB);
     this.caps = [capA, capB];
     this.castShadow = true;
+    capA.castShadow = capB.castShadow = true;
   }
-  caps: THREE.Mesh[];
-  private static up = V3(0, 1, 0);
   set(a: THREE.Vector3, b: THREE.Vector3) {
     const d = b.clone().sub(a);
     const len = Math.max(1e-5, d.length());
     this.position.copy(a);
     this.quaternion.setFromUnitVectors(Limb.up, d.divideScalar(len));
     this.scale.set(1, len, 1);
-    // keep the end caps round
     for (const c of this.caps) c.scale.set(1, 1 / len, 1);
+  }
+  setMaterial(m: THREE.Material) {
+    this.material = m;
+    for (const c of this.caps) c.material = m;
   }
 }
 
+/** Sweeps a rounded section along points (for the scroll and bow stick). */
+function sweep(points: THREE.Vector3[], frames: { n: THREE.Vector3; b: THREE.Vector3 }[], radius: (t: number) => [number, number], sides = 10) {
+  const pos: number[] = [], idx: number[] = [], uv: number[] = [];
+  points.forEach((p, i) => {
+    const t = i / (points.length - 1);
+    const [rn, rb] = radius(t);
+    for (let k = 0; k <= sides; k++) {
+      const a = (k / sides) * Math.PI * 2;
+      const q = p.clone().addScaledVector(frames[i].n, Math.cos(a) * rn).addScaledVector(frames[i].b, Math.sin(a) * rb);
+      pos.push(q.x, q.y, q.z);
+      uv.push(t * 6, k / sides);
+    }
+  });
+  for (let i = 0; i < points.length - 1; i++) {
+    for (let k = 0; k < sides; k++) {
+      const a = i * (sides + 1) + k, b = a + sides + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 // ---------------- Violin ----------------
-function bodyShape(): THREE.Shape {
-  // Half outline (x along the body, half width), then mirrored.
-  const half: [number, number][] = [
-    [0.137, 0], [0.141, 0.04], [0.153, 0.066], [0.175, 0.081], [0.205, 0.085], [0.235, 0.078],
-    [0.258, 0.064], [0.272, 0.056], [0.29, 0.053], [0.308, 0.056], [0.322, 0.066], [0.342, 0.088],
-    [0.37, 0.1], [0.405, 0.104], [0.44, 0.099], [0.468, 0.08], [0.484, 0.05], [0.491, 0.02], [0.492, 0],
-  ];
+function outline(scale = 1): THREE.Vector2[] {
+  const half = BODY_HALF;
   const pts = [...half.map(([x, y]) => new THREE.Vector2(x, y)), ...half.slice(1, -1).reverse().map(([x, y]) => new THREE.Vector2(x, -y))];
   const curve = new THREE.SplineCurve([...pts, pts[0]]);
-  return new THREE.Shape(curve.getPoints(160));
+  return curve.getPoints(200).slice(0, -1).map((p) => new THREE.Vector2(BODY_CX + (p.x - BODY_CX) * scale, p.y * scale));
+}
+
+/** A carved plate: rings of the outline shrinking to the centre, lifted by the arching. */
+function archedPlate(ring: THREE.Vector2[], z0: number, sign: 1 | -1, height: number) {
+  const R = 22, N = ring.length;
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (let r = 0; r <= R; r++) {
+    const k = 1 - r / R;
+    for (let i = 0; i < N; i++) {
+      const x = BODY_CX + (ring[i].x - BODY_CX) * k, y = ring[i].y * k;
+      pos.push(x, y, z0 + sign * archAt(x, y, height));
+      uv.push((x - 0.13) / 0.37, (y + 0.11) / 0.22);
+    }
+  }
+  let area = 0;
+  for (let i = 0; i < N; i++) { const p = ring[i], q = ring[(i + 1) % N]; area += p.x * q.y - q.x * p.y; }
+  const facesUp = (sign > 0) === (area > 0);
+  for (let r = 0; r < R; r++) {
+    for (let i = 0; i < N; i++) {
+      const a = r * N + i, b = r * N + ((i + 1) % N), c = a + N, d = b + N;
+      if (facesUp) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Lays a flat shape onto the arched top (each vertex lifted to the surface). */
+function onTop(shapeGeo: THREE.BufferGeometry, lift = 0.0004) {
+  const p = shapeGeo.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setZ(i, topZ(p.getX(i), p.getY(i)) + lift);
+  shapeGeo.computeVertexNormals();
+  return shapeGeo;
+}
+
+/** An f-hole: a thin S-shaped stem with round eyes and small notches, in plate coordinates. */
+function fHole(side: 1 | -1) {
+  const g = new THREE.Group();
+  const P = (t: number) => {
+    // from the upper eye (towards the neck, nearer the centre) to the lower eye
+    const x = 0.303 + 0.058 * t;
+    const y = side * (0.029 + 0.016 * t + 0.0045 * Math.sin(Math.PI * 2 * t));
+    return new THREE.Vector2(x, y);
+  };
+  const left: THREE.Vector2[] = [], right: THREE.Vector2[] = [];
+  const S = 40;
+  for (let i = 0; i <= S; i++) {
+    const t = i / S;
+    const p = P(t), q = P(Math.min(1, t + 0.01)), o = P(Math.max(0, t - 0.01));
+    const d = q.clone().sub(o).normalize();
+    const n = new THREE.Vector2(-d.y, d.x);
+    const w = 0.0006 + 0.0011 * Math.sin(Math.PI * t) ** 0.6;
+    left.push(p.clone().addScaledVector(n, w));
+    right.push(p.clone().addScaledVector(n, -w));
+  }
+  const stem = new THREE.Shape([...left, ...right.reverse()]);
+  g.add(new THREE.Mesh(onTop(new THREE.ShapeGeometry(stem, 2)), MATS.hole));
+  for (const [t, r] of [[0, 0.0033], [1, 0.0042]] as const) {
+    const c = P(t);
+    const eye = new THREE.Shape().absarc(c.x + (t ? 0.0025 : -0.0022), c.y, r, 0, Math.PI * 2, false);
+    g.add(new THREE.Mesh(onTop(new THREE.ShapeGeometry(eye, 20)), MATS.hole));
+  }
+  for (const t of [0.48, 0.52]) {
+    const c = P(t);
+    const nx = (t < 0.5 ? -1 : 1) * 0.0022;
+    const notch = new THREE.Shape([new THREE.Vector2(c.x, c.y), new THREE.Vector2(c.x, c.y + side * nx * 0.4 + nx), new THREE.Vector2(c.x + 0.0006, c.y + nx * 0.3)]);
+    g.add(new THREE.Mesh(onTop(new THREE.ShapeGeometry(notch)), MATS.hole));
+  }
+  return g;
+}
+
+// Tailpiece: floats a few millimetres over the top, lower towards the saddle.
+const TAIL_TILT = 0.035;
+const TAIL_BASE = topZ(0.42, 0) + 0.004 + 0.42 * Math.sin(TAIL_TILT);
+const tailTop = (x: number) => TAIL_BASE + 0.0053 - x * Math.sin(TAIL_TILT);
+
+function bridgeShape() {
+  const zf = topZ(L, 0.017);
+  const top: THREE.Vector2[] = [];
+  for (let i = 0; i <= 20; i++) {
+    const a = stringAngle(-0.35) + (i / 20) * (stringAngle(3.35) - stringAngle(-0.35));
+    const p = stringPoint(a, L);
+    top.push(new THREE.Vector2(p.y, p.z - 0.0006));
+  }
+  const s = new THREE.Shape();
+  s.moveTo(-0.0205, zf);
+  s.lineTo(-0.0095, zf);
+  s.quadraticCurveTo(0, zf + 0.0075, 0.0095, zf);
+  s.lineTo(0.0205, zf);
+  s.lineTo(0.0195, zf + 0.004);
+  s.quadraticCurveTo(0.0148, zf + 0.012, 0.0195, top[top.length - 1].y - 0.004);
+  for (let i = top.length - 1; i >= 0; i--) s.lineTo(top[i].x, top[i].y);
+  s.quadraticCurveTo(-0.0148, zf + 0.012, -0.0195, zf + 0.004);
+  s.closePath();
+  // kidneys and heart
+  for (const x of [-0.0075, 0.0075]) {
+    const h = new THREE.Path();
+    h.absellipse(x, zf + 0.0105, 0.0032, 0.0018, 0, Math.PI * 2, false, x < 0 ? -0.5 : 0.5);
+    s.holes.push(h);
+  }
+  const heart = new THREE.Path();
+  heart.absarc(0, zf + 0.017, 0.0021, 0, Math.PI * 2, false);
+  s.holes.push(heart);
+  return s;
 }
 
 export function buildViolin() {
   const g = new THREE.Group();
   g.name = 'violin';
-  // Body: back, ribs and an arched top.
-  const shape = bodyShape();
-  const body = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, {
-    depth: 0.03, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.004, bevelSegments: 4, curveSegments: 64,
-  }), MATS.varnish);
-  body.position.z = -0.022 - 0.03 - 0.007;
-  body.castShadow = true;
-  g.add(body);
-  // Purfling-like darker edge on the top.
-  const edge = new THREE.Mesh(new THREE.ShapeGeometry(shape, 64), MATS.varnishDark);
-  edge.position.z = -0.0216;
-  edge.scale.set(1, 1, 1);
-  g.add(edge);
-  const topInner = new THREE.Mesh(new THREE.ShapeGeometry(shape, 64), MATS.varnish);
-  topInner.position.set(0.0175, 0, -0.0214);
-  topInner.scale.set(0.95, 0.94, 1);
-  g.add(topInner);
-  // f-holes
-  for (const side of [-1, 1]) {
-    const f = new THREE.Mesh(new THREE.CircleGeometry(1, 20), MATS.hole);
-    f.scale.set(0.034, 0.0028, 1);
-    f.position.set(0.335, side * 0.036, -0.0211);
-    f.rotation.z = side * 0.18;
-    g.add(f);
-    for (const end of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.CircleGeometry(0.0034, 14), MATS.hole);
-      eye.position.set(0.335 + end * 0.032, side * (0.036 + end * 0.0058), -0.021);
-      g.add(eye);
-    }
+  const add = <T extends THREE.Object3D>(o: T, shadow = true) => { o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = shadow; }); g.add(o); return o; };
+
+  // ---- Body: carved top and back, ribs, edge, purfling ----
+  const rib = outline(1);
+  const plate = outline(1.012);
+  const RIB_LOW = TOP_EDGE - 0.031;
+  const ribsGeo = new THREE.ExtrudeGeometry(new THREE.Shape(rib), { depth: 0.031 - 0.004, bevelEnabled: false, curveSegments: 1 });
+  const ribs = new THREE.Mesh(ribsGeo, MATS.mapleRibs);
+  ribs.position.z = RIB_LOW + 0.002;
+  add(ribs);
+  for (const z of [TOP_EDGE - 0.0045, RIB_LOW + 0.0004]) {
+    const edge = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(plate), { depth: 0.0035, bevelEnabled: false }), MATS.edge);
+    edge.position.z = z;
+    add(edge);
   }
-  // Neck and heel.
-  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.022, 0.018), MATS.maple);
-  neck.position.set(0.064, 0, -0.0135);
-  g.add(neck);
-  const heel = new THREE.Mesh(new THREE.SphereGeometry(0.016, 16, 12), MATS.varnish);
-  heel.scale.set(1.2, 0.9, 1.1);
-  heel.position.set(0.135, 0, -0.024);
-  g.add(heel);
-  // Fingerboard: tapered, rising slightly towards its end.
+  add(new THREE.Mesh(archedPlate(plate, TOP_EDGE + 0.0002, 1, 0.0115), MATS.top));
+  add(new THREE.Mesh(archedPlate(plate, RIB_LOW - 0.0005, -1, 0.009), MATS.maple));
+  // Purfling: a thin dark line just inside the edge.
+  const inset = rib.map((p, i) => {
+    const a = rib[(i + rib.length - 1) % rib.length], b = rib[(i + 1) % rib.length];
+    const d = b.clone().sub(a).normalize();
+    return p.clone().add(new THREE.Vector2(d.y, -d.x).multiplyScalar(-0.0035));
+  });
+  const purf = new THREE.CatmullRomCurve3(inset.map((p) => V3(p.x, p.y, topZ(p.x, p.y) + 0.0002)), true);
+  add(new THREE.Mesh(new THREE.TubeGeometry(purf, 300, 0.0006, 4, true), MATS.purfling), false);
+  add(fHole(1), false);
+  add(fHole(-1), false);
+
+  // ---- Neck, heel, fingerboard, nut ----
+  const neckGeo = new THREE.CylinderGeometry(0.0128, 0.0106, 0.14, 24, 1, false, Math.PI / 2, Math.PI);
+  neckGeo.scale(1, 1, 1.45);
+  const neck = new THREE.Mesh(neckGeo, MATS.maple);
+  neck.rotation.z = -Math.PI / 2;
+  neck.position.set(0.068, 0, -0.0068);
+  add(neck);
+  const heel = new THREE.Mesh(new THREE.SphereGeometry(0.018, 20, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), MATS.maple);
+  heel.scale.set(0.8, 0.75, 1.2);
+  heel.position.set(0.138, 0, TOP_EDGE + 0.004);
+  add(heel);
   const fb = new THREE.Shape();
-  fb.moveTo(-0.002, -0.0122); fb.lineTo(FINGERBOARD_END, -0.021); fb.lineTo(FINGERBOARD_END, 0.021); fb.lineTo(-0.002, 0.0122); fb.closePath();
-  const fbMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(fb, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.001, bevelSize: 0.0012, bevelSegments: 2 }), MATS.ebony);
+  fb.moveTo(-0.002, -0.0122); fb.lineTo(FINGERBOARD_END, -0.0215);
+  fb.quadraticCurveTo(FINGERBOARD_END + 0.003, 0, FINGERBOARD_END, 0.0215);
+  fb.lineTo(-0.002, 0.0122); fb.closePath();
+  const fbGeo = new THREE.ExtrudeGeometry(fb, { depth: 0.0055, bevelEnabled: true, bevelThickness: 0.0012, bevelSize: 0.0012, bevelSegments: 3, curveSegments: 8 });
+  const fbMesh = new THREE.Mesh(fbGeo, MATS.ebony);
   fbMesh.position.z = -0.0058;
   fbMesh.rotation.y = -Math.atan2(0.0044, FINGERBOARD_END);
-  fbMesh.castShadow = true;
-  g.add(fbMesh);
-  // Nut.
-  const nut = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.026, 0.006), MATS.ebony);
-  nut.position.set(-0.0025, 0, -0.0012);
-  g.add(nut);
-  // Pegbox, pegs and scroll.
-  const pegbox = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.021, 0.026), MATS.varnish);
-  pegbox.position.set(-0.047, 0, -0.012);
-  pegbox.rotation.y = 0.18;
-  g.add(pegbox);
-  const scroll = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0085, 12, 28), MATS.varnish);
-  scroll.rotation.x = Math.PI / 2;
-  scroll.position.set(-0.1, 0, -0.0);
-  g.add(scroll);
-  const scrollCore = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.02, 20), MATS.varnishDark);
-  scrollCore.position.copy(scroll.position);
-  g.add(scrollCore);
-  [-0.07, -0.055, -0.04, -0.025].forEach((x, i) => {
-    const side = i % 2 ? 1 : -1;
-    const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0045, 0.05, 10), MATS.ebony);
-    peg.position.set(x, side * 0.02, -0.014 + (x + 0.05) * 0.18);
-    g.add(peg);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.01, 12, 8), MATS.ebony);
-    head.scale.set(0.5, 0.35, 1);
-    head.position.set(x, side * 0.047, peg.position.z);
-    g.add(head);
-  });
-  // Bridge: an arched maple plate under the strings.
-  const br = new THREE.Shape();
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= 16; i++) {
-    const a = stringAngle(-0.25) + (i / 16) * (stringAngle(3.25) - stringAngle(-0.25));
-    const p = stringPoint(a, L);
-    pts.push(new THREE.Vector2(p.y, p.z - 0.0007));
-  }
-  br.moveTo(-0.021, -0.022);
-  br.lineTo(pts[0].x, pts[0].y - 0.002);
-  pts.forEach((p) => br.lineTo(p.x, p.y));
-  br.lineTo(0.021, -0.022);
-  br.closePath();
-  const bridgeGeo = new THREE.ExtrudeGeometry(br, { depth: 0.0035, bevelEnabled: false, curveSegments: 4 });
-  bridgeGeo.applyMatrix4(new THREE.Matrix4().makeBasis(V3(0, 1, 0), V3(0, 0, 1), V3(1, 0, 0)));
-  const bridge = new THREE.Mesh(bridgeGeo, MATS.maple);
-  bridge.position.x = L - 0.0018;
-  g.add(bridge);
-  // Tailpiece, fine tuner, chinrest, end button.
-  const tp = new THREE.Shape();
-  tp.moveTo(0.365, -0.0135); tp.lineTo(0.478, -0.0085); tp.lineTo(0.478, 0.0085); tp.lineTo(0.365, 0.0135); tp.closePath();
-  const tail = new THREE.Mesh(new THREE.ExtrudeGeometry(tp, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 2 }), MATS.ebony);
-  tail.position.z = -0.006;
-  tail.rotation.y = 0.04;
-  g.add(tail);
-  const tuner = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.008, 8), MATS.silver);
-  tuner.rotation.x = Math.PI / 2;
-  tuner.position.set(0.38, stringPoint(stringAngle(3), 0.38).y * 0.5, 0.001);
-  g.add(tuner);
-  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.04, 24, 12), MATS.ebony);
-  chin.scale.set(0.75, 1, 0.22);
-  chin.position.set(0.462, -0.042, -0.009);
-  g.add(chin);
-  const button = new THREE.Mesh(new THREE.SphereGeometry(0.005, 10, 8), MATS.ebony);
-  button.position.set(0.495, 0, -0.038);
-  g.add(button);
+  add(fbMesh);
+  const nut = new THREE.Mesh(new RoundedBoxGeometry(0.0045, 0.0262, 0.0062, 2, 0.001), MATS.ebony);
+  nut.position.set(-0.0024, 0, -0.0013);
+  add(nut);
 
-  // Strings: nut -> bridge -> tailpiece.
+  // ---- Pegbox, pegs, scroll (tilted back from the nut) ----
+  const head = new THREE.Group();
+  head.rotation.y = -0.2;
+  g.add(head);
+  for (const y of [-0.0099, 0.0099]) {
+    const cheek = new THREE.Mesh(new RoundedBoxGeometry(0.084, 0.0042, 0.026, 2, 0.0015), MATS.maple);
+    cheek.position.set(-0.044, y, -0.0115);
+    head.add(cheek);
+  }
+  const floor = new THREE.Mesh(new RoundedBoxGeometry(0.084, 0.024, 0.004, 2, 0.0015), MATS.maple);
+  floor.position.set(-0.044, 0, -0.0245);
+  head.add(floor);
+  const inner = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.0157, 0.02), MATS.inside);
+  inner.position.set(-0.044, 0, -0.013);
+  head.add(inner);
+  // Scroll: a volute swept along a tightening spiral.
+  const C = V3(-0.1, 0, -0.008);
+  const pts: THREE.Vector3[] = [], frames: { n: THREE.Vector3; b: THREE.Vector3 }[] = [];
+  const turns = 2.25 * Math.PI;
+  for (let i = 0; i <= 90; i++) {
+    const a = (i / 90) * turns;
+    const r = 0.0185 * Math.exp(-0.17 * a);
+    const ang = -0.35 + a;
+    pts.push(V3(C.x + r * Math.cos(ang), 0, C.z + r * Math.sin(ang)));
+    frames.push({ n: V3(Math.cos(ang), 0, Math.sin(ang)), b: V3(0, 1, 0) });
+  }
+  head.add(new THREE.Mesh(sweep(pts, frames, (t) => [0.0042 * (1 - 0.5 * t), 0.0155 * (1 - 0.45 * t)], 14), MATS.maple));
+  for (const y of [-1, 1]) {
+    const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0046, 0.005, 16), MATS.maple);
+    boss.position.set(C.x - 0.0008, y * 0.0065, C.z + 0.0012);
+    head.add(boss);
+  }
+  const pegX = [-0.072, -0.057, -0.042, -0.027];
+  pegX.forEach((x, i) => {
+    const side = i % 2 ? 1 : -1;
+    const z = -0.012;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0042, 0.05, 12), MATS.ebony);
+    shaft.position.set(x, side * 0.008, z);
+    head.add(shaft);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.0046, 0.0013, 8, 16), MATS.ebony);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(x, side * 0.026, z);
+    head.add(collar);
+    const thumb = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), MATS.ebony);
+    thumb.scale.set(0.0033, 0.0082, 0.0125);
+    thumb.position.set(x, side * 0.0355, z);
+    head.add(thumb);
+    const pip = new THREE.Mesh(new THREE.SphereGeometry(0.0016, 10, 8), MATS.bone);
+    pip.position.set(x, side * 0.044, z);
+    head.add(pip);
+  });
+
+  // ---- Bridge, tailpiece, fine tuner, chin rest, saddle, end button ----
+  const bridgeGeo = new THREE.ExtrudeGeometry(bridgeShape(), { depth: 0.0036, bevelEnabled: true, bevelThickness: 0.0004, bevelSize: 0.0003, bevelSegments: 1, curveSegments: 10 });
+  bridgeGeo.applyMatrix4(new THREE.Matrix4().makeBasis(V3(0, 1, 0), V3(0, 0, 1), V3(1, 0, 0)));
+  const bridge = new THREE.Mesh(bridgeGeo, MATS.bridge);
+  bridge.position.x = L - 0.0018;
+  add(bridge);
+  const tp = new THREE.Shape();
+  tp.moveTo(0.37, -0.019);
+  tp.quadraticCurveTo(0.366, 0, 0.37, 0.019);
+  tp.quadraticCurveTo(0.43, 0.017, 0.478, 0.0095);
+  tp.quadraticCurveTo(0.484, 0, 0.478, -0.0095);
+  tp.quadraticCurveTo(0.43, -0.017, 0.37, -0.019);
+  const tailGeo = new THREE.ExtrudeGeometry(tp, { depth: 0.0035, bevelEnabled: true, bevelThickness: 0.0018, bevelSize: 0.0016, bevelSegments: 3, curveSegments: 16 });
+  const tail = new THREE.Mesh(tailGeo, MATS.ebony);
+  tail.position.z = TAIL_BASE;
+  tail.rotation.y = TAIL_TILT;
+  add(tail);
+  const tuner = new THREE.Group();
+  const tb = new THREE.Mesh(new RoundedBoxGeometry(0.012, 0.006, 0.006, 2, 0.0015), MATS.silver);
+  const ts = new THREE.Mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 0.009, 10), MATS.silver);
+  ts.rotation.x = Math.PI / 2; ts.position.set(0.005, 0, 0.006);
+  const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.0018, 14), MATS.silver);
+  tk.rotation.x = Math.PI / 2; tk.position.set(0.005, 0, 0.0105);
+  tuner.add(tb, ts, tk);
+  tuner.position.set(0.379, (3 - 1.5) * 0.0066, tailTop(0.379) + 0.003);
+  add(tuner);
+  // Chin rest: a dished ebony cup over the left of the tailpiece.
+  const chin = new THREE.Group();
+  const cup = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), MATS.ebony);
+  cup.scale.set(0.034, 0.042, 0.0065);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1, 0.16, 10, 36), MATS.ebony);
+  rim.scale.set(0.031, 0.038, 0.03);
+  rim.position.z = 0.004;
+  chin.add(cup, rim);
+  chin.position.set(CHINREST_TOP.x, CHINREST_TOP.y, CHINREST_TOP.z - 0.006);
+  chin.rotation.z = 0.25;
+  add(chin);
+  const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.03, 10), MATS.silver);
+  clamp.rotation.x = Math.PI / 2;
+  clamp.position.set(0.488, -0.012, TOP_EDGE - 0.016);
+  add(clamp);
+  const saddle = new THREE.Mesh(new RoundedBoxGeometry(0.004, 0.022, 0.005, 2, 0.001), MATS.ebony);
+  saddle.position.set(0.491, 0, TOP_EDGE + 0.001);
+  add(saddle);
+  const button = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 14, 10), MATS.ebony);
+  button.position.set(0.497, 0, TOP_EDGE - 0.017);
+  add(button);
+  // Shoulder rest under the back.
+  const restCurve = new THREE.QuadraticBezierCurve3(V3(0.44, -0.085, RIB_LOW - 0.03), V3(0.425, 0, RIB_LOW - 0.006), V3(0.4, 0.09, RIB_LOW - 0.028));
+  add(new THREE.Mesh(new THREE.TubeGeometry(restCurve, 30, 0.0075, 10, false), MATS.rest));
+  const pad = new THREE.Mesh(new THREE.TubeGeometry(restCurve, 30, 0.0105, 10, false), MATS.restPad);
+  pad.scale.set(1, 1, 1);
+  pad.position.z = -0.004;
+  add(pad);
+
+  // ---- Strings: tuning peg -> nut -> bridge -> tailpiece, each its own colour ----
   const strings: Limb[] = [];
   for (let s = 0; s < 4; s++) {
     const a = stringAngle(s);
     const p0 = stringPoint(a, -0.003), p1 = stringPoint(a, L);
-    const p2 = V3(0.372, (s - 1.5) * 0.0062, -0.0005);
-    const r = [0.00042, 0.00036, 0.0003, 0.00022][s];
-    const seg1 = new Limb(r, MATS.string); seg1.set(p0, p1);
-    const seg2 = new Limb(r, MATS.string); seg2.set(p1, p2);
-    seg1.castShadow = false;
-    g.add(seg1, seg2);
+    const p2 = V3(0.373, (s - 1.5) * 0.0066, tailTop(0.373) + 0.0004);
+    const r = [0.00043, 0.00037, 0.00031, 0.00022][s];
+    const peg = V3(pegX[[1, 2, 0, 3][s]], 0, -0.004).applyEuler(head.rotation);
+    const m = MATS.strings[s];
+    const seg0 = new Limb(r, m, r, 8); seg0.set(peg, p0);
+    const seg1 = new Limb(r, m, r, 8); seg1.set(p0, p1);
+    const seg2 = new Limb(r, m, r, 8); seg2.set(p1, p2);
+    for (const sg of [seg0, seg1, seg2]) { sg.castShadow = false; g.add(sg); }
+    const silk = new Limb(r * 1.6, MATS.silk[s], r * 1.6, 8);
+    silk.set(p2.clone().lerp(p1, 0.12), p2);
+    g.add(silk);
     strings.push(seg1);
   }
-  void BRIDGE_R;
   return { group: g, strings };
 }
 
@@ -200,118 +421,287 @@ export function buildViolin() {
 export function buildBow() {
   const g = new THREE.Group();
   g.name = 'bow';
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(HAIR_LENGTH, 0.0012, 0.0085), MATS.hair);
-  hair.position.set(HAIR_LENGTH / 2, 0.0006, 0);
-  g.add(hair);
-  const curve = new THREE.CatmullRomCurve3([
-    V3(-0.075, STICK_OFFSET + 0.001, 0), V3(0.1, STICK_OFFSET - 0.001, 0), V3(0.32, STICK_OFFSET - 0.0035, 0),
-    V3(0.55, STICK_OFFSET - 0.001, 0), V3(HAIR_LENGTH + 0.006, STICK_OFFSET + 0.006, 0),
-  ]);
-  const stick = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 0.0038, 10, false), MATS.stick);
-  stick.castShadow = true;
-  g.add(stick);
-  const frog = new THREE.Mesh(new THREE.BoxGeometry(0.048, STICK_OFFSET + 0.004, 0.011), MATS.ebony);
-  frog.position.set(-0.022, (STICK_OFFSET + 0.004) / 2 - 0.001, 0);
-  g.add(frog);
-  const eye = new THREE.Mesh(new THREE.CircleGeometry(0.0025, 12), MATS.pearl);
-  eye.position.set(-0.022, 0.007, 0.0057);
-  g.add(eye);
-  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.02, 12), MATS.silver);
-  button.rotation.z = Math.PI / 2;
-  button.position.set(-0.084, STICK_OFFSET + 0.001, 0);
-  g.add(button);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.012, STICK_OFFSET + 0.008, 0.0075), MATS.stick);
-  head.position.set(HAIR_LENGTH + 0.004, (STICK_OFFSET + 0.008) / 2, 0);
-  g.add(head);
+  const add = (m: THREE.Mesh) => { m.castShadow = true; g.add(m); return m; };
+  // Hair: a flat ribbon from the frog to the head.
+  const hair = new THREE.Mesh(new THREE.BoxGeometry(HAIR_LENGTH, 0.0009, 0.0095), MATS.hair);
+  hair.position.set(HAIR_LENGTH / 2, 0.00045, 0);
+  add(hair);
+  // Stick: tapering, slightly cambered towards the hair, octagonal near the frog.
+  const camber = (x: number) => STICK_OFFSET - 0.0032 * Math.sin(Math.PI * Math.min(1, Math.max(0, (x + 0.07) / (HAIR_LENGTH + 0.08))));
+  const pts: THREE.Vector3[] = [], frames: { n: THREE.Vector3; b: THREE.Vector3 }[] = [];
+  for (let i = 0; i <= 80; i++) {
+    const x = -0.078 + (i / 80) * (HAIR_LENGTH + 0.082);
+    pts.push(V3(x, camber(x), 0));
+    frames.push({ n: V3(0, 1, 0), b: V3(0, 0, 1) });
+  }
+  add(new THREE.Mesh(sweep(pts, frames, (t) => { const r = 0.0043 - 0.0016 * t; return [r, r]; }, 8), MATS.stick));
+  // Head (tip): a hatchet head with a bone face plate.
+  const hs = new THREE.Shape();
+  hs.moveTo(-0.012, STICK_OFFSET + 0.002);
+  hs.quadraticCurveTo(0.003, STICK_OFFSET + 0.012, 0.0085, STICK_OFFSET + 0.008);
+  hs.lineTo(0.004, -0.0004); hs.lineTo(-0.006, -0.0004); hs.lineTo(-0.012, STICK_OFFSET - 0.003); hs.closePath();
+  const headGeo = new THREE.ExtrudeGeometry(hs, { depth: 0.0068, bevelEnabled: true, bevelThickness: 0.0006, bevelSize: 0.0006, bevelSegments: 2 });
+  headGeo.translate(HAIR_LENGTH, 0, -0.0034);
+  add(new THREE.Mesh(headGeo, MATS.stick));
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.0012, STICK_OFFSET + 0.006, 0.0076), MATS.bone);
+  plate.position.set(HAIR_LENGTH + 0.0083, (STICK_OFFSET + 0.006) / 2, 0);
+  plate.rotation.z = -0.35;
+  add(plate);
+  // Frog: ebony with a pearl eye, silver ferrule and back plate.
+  const fs = new THREE.Shape();
+  fs.moveTo(-0.046, STICK_OFFSET - 0.002);
+  fs.lineTo(0.0, STICK_OFFSET - 0.002);
+  fs.lineTo(0.0, -0.0004);
+  fs.quadraticCurveTo(-0.012, -0.0042, -0.03, -0.0034);
+  fs.quadraticCurveTo(-0.044, -0.0022, -0.046, STICK_OFFSET - 0.002);
+  const frogGeo = new THREE.ExtrudeGeometry(fs, { depth: 0.0098, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0008, bevelSegments: 2 });
+  frogGeo.translate(0, 0, -0.0049);
+  add(new THREE.Mesh(frogGeo, MATS.ebony));
+  for (const z of [-0.0058, 0.0058]) {
+    const eye = new THREE.Mesh(new THREE.CircleGeometry(0.0024, 18), MATS.pearl);
+    eye.position.set(-0.024, 0.0035, z);
+    if (z < 0) eye.rotation.y = Math.PI;
+    g.add(eye);
+  }
+  const ferrule = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.0045, 0.0112), MATS.silver);
+  ferrule.position.set(-0.0005, 0.0015, 0);
+  add(ferrule);
+  const slide = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.0008, 0.0104), MATS.pearl);
+  slide.position.set(-0.016, -0.0032, 0);
+  g.add(slide);
+  // Winding and thumb leather in front of the frog; screw button behind it.
+  const wind = new THREE.Mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.045, 12), MATS.silver);
+  wind.rotation.z = Math.PI / 2;
+  wind.position.set(0.026, camber(0.026), 0);
+  add(wind);
+  const leather = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0052, 0.016, 12), MATS.leather);
+  leather.rotation.z = Math.PI / 2;
+  leather.position.set(0.006, camber(0.006), 0);
+  add(leather);
+  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.0043, 0.0043, 0.018, 8), MATS.ebony);
+  btn.rotation.z = Math.PI / 2;
+  btn.position.set(-0.088, camber(-0.088), 0);
+  add(btn);
+  for (const x of [-0.0975, -0.079]) {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.0022, 10), MATS.silver);
+    ring.rotation.z = Math.PI / 2;
+    ring.position.set(x, camber(x), 0);
+    g.add(ring);
+  }
   // Moving marker: where the hair touches the string.
-  const marker = new THREE.Mesh(new THREE.TorusGeometry(0.0062, 0.0014, 8, 20), MATS.contact);
+  const marker = new THREE.Mesh(new THREE.TorusGeometry(0.0066, 0.0015, 8, 24), MATS.contact);
   marker.rotation.y = Math.PI / 2;
   g.add(marker);
   return { group: g, marker };
 }
 
 // ---------------- Player ----------------
-export function buildPlayer(rig: { leftShoulder: THREE.Vector3; rightShoulder: THREE.Vector3; head: THREE.Vector3 }) {
-  const g = new THREE.Group();
-  g.name = 'player';
-  const add = (m: THREE.Mesh) => { m.castShadow = true; g.add(m); return m; };
-  // Legs and hips.
-  for (const x of [-0.1, 0.1]) {
-    const leg = new Limb(0.062, MATS.trousers, 0.07); leg.set(V3(x * 1.1, 0.06, 0.0), V3(x, 0.92, 0)); add(leg);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.25), MATS.ebony);
-    shoe.position.set(x * 1.12, 0.03, 0.05);
-    add(shoe);
-  }
-  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.17, 24, 16), MATS.trousers);
-  hips.scale.set(1, 0.55, 0.65); hips.position.set(0, 0.95, 0); add(hips);
-  // Torso: a lathe from waist to shoulders.
-  const prof = [V3(0.0, 0), V3(0.15, 0), V3(0.165, 0.12), V3(0.18, 0.3), V3(0.19, 0.4), V3(0.13, 0.5), V3(0.06, 0.52), V3(0, 0.52)]
-    .map((p) => new THREE.Vector2(p.x, p.y));
-  const torso = new THREE.Mesh(new THREE.LatheGeometry(prof, 32), MATS.shirt);
-  torso.scale.set(1, 1, 0.62);
-  torso.position.set(0, 0.92, 0);
-  add(torso);
-  for (const s of [rig.leftShoulder, rig.rightShoulder]) {
-    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.058, 16, 12), MATS.shirt); sh.position.copy(s); add(sh);
-  }
-  // Neck and head, tilted towards the violin.
-  const neck = new Limb(0.045, MATS.skin); neck.set(V3(0, 1.42, 0), rig.head.clone().add(V3(-0.005, -0.06, -0.01))); add(neck);
-  const head = new THREE.Group();
-  head.position.copy(rig.head);
-  head.rotation.set(0.12, 0.25, -0.2);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.095, 32, 24), MATS.skin);
-  skull.scale.set(0.92, 1.1, 1); skull.castShadow = true;
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.099, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.55), MATS.hairCap);
-  hairCap.scale.set(0.95, 1.08, 1.04); hairCap.position.set(0, 0.012, -0.012); hairCap.rotation.x = -0.35;
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), MATS.skinDark);
-  nose.scale.set(0.8, 1.2, 1); nose.position.set(0, -0.01, 0.093);
-  head.add(skull, hairCap, nose);
-  for (const x of [-0.032, 0.032]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 10, 8), MATS.ebony);
-    eye.position.set(x, 0.018, 0.083); head.add(eye);
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), MATS.skinDark);
-    ear.scale.set(0.4, 1, 0.7); ear.position.set(x * 2.85, 0.0, 0.0); head.add(ear);
-  }
-  g.add(head);
+interface HandParts { palm: THREE.Mesh; fingers: Limb[][]; knuckles: THREE.Mesh[]; nails: THREE.Mesh[]; rings: THREE.Mesh[]; thumb: Limb[]; thumbNail: THREE.Mesh; wrist: Limb }
 
-  // Arms and hands, posed each frame.
-  const lUpper = new Limb(0.041, MATS.shirt, 0.036), lFore = new Limb(0.034, MATS.shirt, 0.026);
-  const rUpper = new Limb(0.041, MATS.shirt, 0.036), rFore = new Limb(0.034, MATS.shirt, 0.026);
-  const lWrist = new Limb(0.024, MATS.skin, 0.026);
-  [lUpper, lFore, rUpper, rFore, lWrist].forEach((m) => g.add(m));
-  const palmGeo = new THREE.SphereGeometry(1, 18, 12);
-  const lPalm = new THREE.Mesh(palmGeo, MATS.skin); g.add(lPalm);
-  const fingerR = [0.0078, 0.0074, 0.0071, 0.0064];
-  const lFingers = fingerR.map((r) => [0, 1, 2].map((i) => new Limb(r * (1 - i * 0.1), MATS.skin, r * (1 - (i + 1) * 0.1))));
-  lFingers.flat().forEach((m) => g.add(m));
-  const lThumb = [new Limb(0.0095, MATS.skin, 0.0088), new Limb(0.0088, MATS.skin, 0.0078)];
-  lThumb.forEach((m) => g.add(m));
-  return { group: g, lUpper, lFore, rUpper, rFore, lWrist, lPalm, lFingers, lThumb };
+const FINGER_R = [0.0082, 0.0079, 0.0075, 0.0066];
+
+function makeHand(parent: THREE.Object3D): HandParts {
+  const palm = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 4, 0.32), MATS.skin);
+  palm.castShadow = true;
+  parent.add(palm);
+  const fingers = FINGER_R.map((r) => [0, 1, 2].map((i) => {
+    const l = new Limb(r * (1 - 0.09 * i), MATS.skin, r * (0.91 - 0.09 * i), 14);
+    parent.add(l);
+    return l;
+  }));
+  const knuckles = FINGER_R.map((r) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r * 1.12, 14, 10), MATS.skin); parent.add(m); return m; });
+  const nails = FINGER_R.map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), MATS.nail); m.scale.set(0.0048, 0.0016, 0.0062); parent.add(m); return m; });
+  const rings = FINGER_R.map((_, i) => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.0071, 0.0016, 8, 20), MATS.fingerRing[i + 1]); parent.add(m); return m; });
+  const thumb = [new Limb(0.0102, MATS.skin, 0.0092, 14), new Limb(0.0092, MATS.skin, 0.0082, 14)];
+  thumb.forEach((t) => parent.add(t));
+  const thumbNail = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), MATS.nail);
+  thumbNail.scale.set(0.0055, 0.0017, 0.0068);
+  parent.add(thumbNail);
+  const wrist = new Limb(0.0245, MATS.skin, 0.0262, 16);
+  parent.add(wrist);
+  return { palm, fingers, knuckles, nails, rings, thumb, thumbNail, wrist };
 }
 
-/** Right hand, fixed to the bow frame: thumb under the stick at the frog, fingers over it. */
+/** Puts a nail on the back of a fingertip. */
+function placeNail(nail: THREE.Mesh, tip: THREE.Vector3, prev: THREE.Vector3, dorsal: THREE.Vector3, r: number) {
+  const dir = tip.clone().sub(prev).normalize();
+  const up = dorsal.clone().sub(dir.clone().multiplyScalar(dorsal.dot(dir))).normalize();
+  nail.position.copy(tip).addScaledVector(dir, -0.0035).addScaledVector(up, r * 0.78);
+  const side = V3().crossVectors(up, dir).normalize();
+  nail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, dir));
+}
+
+function posePalm(palm: THREE.Mesh, wrist: THREE.Vector3, knuckles: THREE.Vector3[], thickness: number) {
+  const kMid = knuckles[1].clone().lerp(knuckles[2], 0.5);
+  const fwd = kMid.clone().sub(wrist);
+  const len = fwd.length();
+  fwd.normalize();
+  const side0 = knuckles[3].clone().sub(knuckles[0]);
+  const width = side0.length() + 0.02;
+  const normal = V3().crossVectors(fwd, side0).normalize();
+  const side = V3().crossVectors(normal, fwd).normalize();
+  palm.position.copy(wrist).addScaledVector(fwd, len * 0.55);
+  palm.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, normal, fwd));
+  palm.scale.set(width, thickness, len * 0.95);
+}
+
+export function buildPlayer() {
+  const g = new THREE.Group();
+  g.name = 'player';
+  const add = <T extends THREE.Object3D>(m: T) => { m.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; }); g.add(m); return m; };
+
+  // Legs, shoes, hips.
+  for (const x of [-0.095, 0.095]) {
+    const thigh = new Limb(0.066, MATS.trousers, 0.074, 20); thigh.set(V3(x * 1.05, 0.5, 0.0), V3(x, 0.93, 0)); add(thigh);
+    const shin = new Limb(0.05, MATS.trousers, 0.062, 20); shin.set(V3(x * 1.1, 0.08, 0.0), V3(x * 1.05, 0.5, 0)); add(shin);
+    const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.07, 0.27, 4, 0.03), MATS.shoes);
+    shoe.position.set(x * 1.12, 0.035, 0.06);
+    add(shoe);
+  }
+  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.17, 28, 18), MATS.trousers);
+  hips.scale.set(1, 0.6, 0.68); hips.position.set(0, 0.96, 0); add(hips);
+  // Torso: waist, chest and shoulders from a lathe profile, flattened front to back.
+  const prof = [[0, 0], [0.152, 0], [0.158, 0.08], [0.168, 0.2], [0.184, 0.32], [0.19, 0.4], [0.178, 0.46], [0.13, 0.505], [0.06, 0.53], [0, 0.535]]
+    .map(([x, y]) => new THREE.Vector2(x, y));
+  const torso = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), MATS.shirt);
+  torso.scale.set(1, 1, 0.6);
+  torso.position.set(0, 0.92, 0);
+  add(torso);
+  const placket = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.4, 0.004), MATS.shirtDark);
+  placket.position.set(0, 1.2, 0.112);
+  add(placket);
+  for (let i = 0; i < 5; i++) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.002, 10), MATS.collar);
+    b.rotation.x = Math.PI / 2;
+    b.position.set(0, 1.05 + i * 0.075, 0.1155);
+    g.add(b);
+  }
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.012, 10, 28, Math.PI * 1.6), MATS.collar);
+  collar.rotation.set(Math.PI / 2, 0, Math.PI * 0.7);
+  collar.position.set(0, 1.432, 0.006);
+  add(collar);
+  for (const s of [RIG.leftShoulder, RIG.rightShoulder]) {
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.062, 20, 14), MATS.shirt);
+    sh.position.copy(s);
+    add(sh);
+  }
+
+  // Neck and head (placed so the jaw rests on the chin rest).
+  const neck = new Limb(0.047, MATS.skin, 0.044, 20);
+  const headPos = RIG.head;
+  neck.set(V3(0, 1.4, -0.005), headPos.clone().add(V3(-0.012, -0.075, -0.018).applyQuaternion(RIG.headQuat)));
+  add(neck);
+  const head = new THREE.Group();
+  head.position.copy(headPos);
+  head.quaternion.copy(RIG.headQuat);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.093, 40, 30), MATS.skin);
+  skull.scale.set(0.9, 1.06, 1.02);
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.062, 32, 20), MATS.skin);
+  jaw.scale.set(0.86, 0.86, 0.98);
+  jaw.position.set(0, -0.043, 0.02);
+  const chinM = new THREE.Mesh(new THREE.SphereGeometry(0.021, 18, 12), MATS.skin);
+  chinM.scale.set(1.15, 0.9, 1);
+  chinM.position.set(0, -0.088, 0.05);
+
+  head.add(skull, jaw, chinM);
+  // hair: cap, back volume and a side-swept fringe
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.0975, 40, 24, 0, Math.PI * 2, 0, Math.PI * 0.52), MATS.hairMat);
+  cap.scale.set(0.95, 1.06, 1.05); cap.position.set(0, 0.01, -0.012); cap.rotation.x = -0.32;
+  const back = new THREE.Mesh(new THREE.SphereGeometry(0.09, 28, 18), MATS.hairMat);
+  back.scale.set(0.96, 0.95, 0.8); back.position.set(0, 0.0, -0.035);
+  const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 12), MATS.hairMat);
+  fringe.scale.set(1.5, 0.42, 0.6); fringe.position.set(0.02, 0.07, 0.06); fringe.rotation.z = -0.25;
+  head.add(cap, back, fringe);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.0125, 0.034, 14), MATS.skinShade);
+  nose.rotation.x = 1.35; nose.position.set(0, -0.008, 0.096);
+  const lips = new THREE.Mesh(new THREE.TorusGeometry(0.0125, 0.0035, 8, 20), MATS.lips);
+  lips.scale.set(1.2, 0.45, 0.6); lips.position.set(0, -0.046, 0.09);
+  head.add(nose, lips);
+  for (const x of [-0.031, 0.031]) {
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.0102, 16, 12), MATS.eyeWhite);
+    white.scale.set(1.15, 0.62, 0.5); white.position.set(x, 0.013, 0.081);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0049, 12, 10), MATS.iris);
+    iris.position.set(x + 0.0015, 0.0105, 0.0855);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.0112, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), MATS.skinShade);
+    lid.scale.set(1.15, 0.62, 0.55); lid.position.set(x, 0.0135, 0.0805); lid.rotation.x = 0.5;
+    const brow = new THREE.Mesh(new RoundedBoxGeometry(0.026, 0.0045, 0.006, 2, 0.0018), MATS.hairMat);
+    brow.position.set(x, 0.034, 0.085); brow.rotation.z = x > 0 ? -0.12 : 0.12;
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10), MATS.skinShade);
+    ear.scale.set(0.35, 1, 0.65); ear.position.set(x * 2.88, -0.004, -0.004);
+    head.add(white, iris, lid, brow, ear);
+  }
+  add(head);
+
+  // Arms: sleeves to the wrist with a white cuff; hands posed per frame.
+  const lUpper = new Limb(0.043, MATS.shirt, 0.037, 20), lFore = new Limb(0.036, MATS.shirt, 0.028, 20);
+  const rUpper = new Limb(0.043, MATS.shirt, 0.037, 20), rFore = new Limb(0.036, MATS.shirt, 0.028, 20);
+  const lCuff = new Limb(0.0295, MATS.collar, 0.0285, 20), rCuff = new Limb(0.0295, MATS.collar, 0.0285, 20);
+  for (const c of [lCuff, rCuff]) for (const cap of c.caps) cap.visible = false;
+  [lUpper, lFore, rUpper, rFore, lCuff, rCuff].forEach((m) => g.add(m));
+  const left = makeHand(g);
+
+  const dorsalLeft = V3(0.15, 0.35, 1).normalize().applyQuaternion(RIG.violinRot);
+  return {
+    group: g,
+    head,
+    poseArms(l: ArmPose, r: ArmPose, rightWrist: THREE.Vector3) {
+      lUpper.set(l.shoulder, l.elbow);
+      const lw = l.elbow.clone().lerp(l.wrist, 0.9);
+      lFore.set(l.elbow, lw);
+      lCuff.set(l.elbow.clone().lerp(l.wrist, 0.86), l.elbow.clone().lerp(l.wrist, 0.95));
+      rUpper.set(r.shoulder, r.elbow);
+      const rw = r.elbow.clone().lerp(rightWrist, 0.9);
+      rFore.set(r.elbow, rw);
+      rCuff.set(r.elbow.clone().lerp(rightWrist, 0.86), r.elbow.clone().lerp(rightWrist, 0.95));
+    },
+    poseLeftHand(h: HandPose, pressedColour: boolean[]) {
+      left.wrist.set(h.wrist, h.palm);
+      posePalm(left.palm, h.wrist, h.knuckles, 0.024);
+      h.fingers.forEach((ch, i) => {
+        left.knuckles[i].position.copy(h.knuckles[i]);
+        left.fingers[i][0].set(h.knuckles[i], ch[1]);
+        left.fingers[i][1].set(ch[1], ch[2]);
+        left.fingers[i][2].set(ch[2], ch[3]);
+        placeNail(left.nails[i], ch[3], ch[2], dorsalLeft, FINGER_R[i] * 0.73);
+        const ring = left.rings[i];
+        ring.visible = pressedColour[i];
+        if (ring.visible) {
+          ring.position.copy(ch[2].clone().lerp(ch[3], 0.45));
+          ring.quaternion.setFromUnitVectors(V3(0, 0, 1), ch[3].clone().sub(ch[2]).normalize());
+        }
+      });
+      left.thumb[0].set(h.thumb[0], h.thumb[1]);
+      left.thumb[1].set(h.thumb[1], h.thumb[2]);
+      placeNail(left.thumbNail, h.thumb[2], h.thumb[1], dorsalLeft.clone().negate(), 0.0068);
+    },
+  };
+}
+
+/** Right hand, fixed to the bow frame: thumb bent under the stick at the frog, fingers
+ *  draped over it, little finger curved on top. */
 export function buildBowHand() {
   const g = new THREE.Group();
+  const h = makeHand(g);
   const wrist = V3(-0.03, 0.05, -0.065);
-  const palmC = V3(-0.024, 0.038, -0.033);
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), MATS.skin);
-  palm.scale.set(0.04, 0.016, 0.034);
-  palm.position.copy(palmC);
-  palm.lookAt(V3(-0.012, 0.03, 0.0));
-  g.add(palm);
-  const wristLimb = new Limb(0.026, MATS.skin, 0.024); wristLimb.set(wrist, palmC); g.add(wristLimb);
-  const fingers: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3][] = [
-    [V3(0.002, 0.034, -0.012), V3(0.012, 0.03, 0.004), V3(0.016, 0.017, 0.011), V3(0.017, 0.007, 0.008)],
-    [V3(-0.01, 0.034, -0.01), V3(-0.006, 0.03, 0.007), V3(-0.004, 0.016, 0.012), V3(-0.003, 0.006, 0.008)],
-    [V3(-0.021, 0.033, -0.011), V3(-0.019, 0.029, 0.005), V3(-0.018, 0.017, 0.01), V3(-0.017, 0.008, 0.007)],
-    [V3(-0.031, 0.031, -0.014), V3(-0.031, 0.031, -0.003), V3(-0.031, 0.024, 0.003), V3(-0.03, 0.017, 0.002)],
+  const fingers: THREE.Vector3[][] = [
+    [V3(0.004, 0.036, -0.016), V3(0.014, 0.031, 0.001), V3(0.018, 0.018, 0.01), V3(0.019, 0.007, 0.008)],
+    [V3(-0.008, 0.037, -0.014), V3(-0.005, 0.031, 0.004), V3(-0.003, 0.017, 0.011), V3(-0.002, 0.006, 0.008)],
+    [V3(-0.02, 0.036, -0.015), V3(-0.018, 0.03, 0.003), V3(-0.017, 0.018, 0.0095), V3(-0.016, 0.009, 0.007)],
+    [V3(-0.031, 0.034, -0.017), V3(-0.032, 0.033, -0.005), V3(-0.032, 0.026, 0.001), V3(-0.031, 0.019, 0.001)],
   ];
-  const radii = [0.0078, 0.0074, 0.0071, 0.0064];
+  const knuckles = fingers.map((f) => f[0]);
+  posePalm(h.palm, wrist, knuckles, 0.025);
+  h.wrist.set(wrist.clone().add(V3(-0.006, 0.006, -0.02)), wrist.clone().lerp(h.palm.position, 0.5));
   fingers.forEach((pts, i) => {
-    for (let k = 0; k < 3; k++) { const l = new Limb(radii[i] * (1 - 0.1 * k), MATS.skin, radii[i] * (0.9 - 0.1 * k)); l.set(pts[k], pts[k + 1]); g.add(l); }
+    h.knuckles[i].position.copy(pts[0]);
+    for (let k = 0; k < 3; k++) h.fingers[i][k].set(pts[k], pts[k + 1]);
+    placeNail(h.nails[i], pts[3], pts[2], V3(0, 1, -0.4).normalize(), FINGER_R[i] * 0.72);
+    h.rings[i].visible = false;
   });
-  const t0 = V3(-0.03, 0.026, -0.038), t1 = V3(-0.018, 0.008, -0.022), t2 = V3(-0.01, 0.003, -0.008);
-  const th1 = new Limb(0.0095, MATS.skin, 0.0088); th1.set(t0, t1); g.add(th1);
-  const th2 = new Limb(0.0088, MATS.skin, 0.0078); th2.set(t1, t2); g.add(th2);
+  const t0 = V3(-0.03, 0.026, -0.04), t1 = V3(-0.017, 0.007, -0.023), t2 = V3(-0.009, 0.002, -0.009);
+  h.thumb[0].set(t0, t1);
+  h.thumb[1].set(t1, t2);
+  placeNail(h.thumbNail, t2, t1, V3(0, -1, -0.3).normalize(), 0.0068);
+  g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;
 }
