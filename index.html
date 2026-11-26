@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Violin Virtuoso</title>
+  <meta name="description" content="Open a violin score and watch a 3D violinist play it, with automatic fingering and bowing." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2c2 0 3 2 3 4v6c4 1 6 4 6 8 0 5-4 10-9 10S7 25 7 20c0-4 2-7 6-8V6c0-2 1-4 3-4z' fill='%23b85a1f'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/ui/styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><span class="name">Violin Virtuoso</span></div>
+    <div class="file">
+      <select id="sample" aria-label="Sample piece"></select>
+      <button id="open" class="btn"><span class="long">Open MusicXML…</span><span class="short">Open</span></button>
+      <input id="fileInput" type="file" accept=".musicxml,.xml,.mxl" hidden />
+      <select id="part" aria-label="Part" hidden></select>
+    </div>
+    <div class="tools">
+      <label class="field"><span class="long">Level</span>
+        <select id="level">
+          <option value="beginner">Beginner</option>
+          <option value="intermediate">Intermediate</option>
+          <option value="advanced" selected>Advanced</option>
+        </select>
+      </label>
+      <button id="toggleScore" class="btn ghost" aria-pressed="true">Score</button>
+      <button id="export" class="btn"><span class="long">Export MusicXML</span><span class="short">Export</span></button>
+      <button id="about" class="btn ghost" aria-label="About">?</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section id="scorePanel" class="score-panel"><div id="osmd"></div></section>
+    <section class="stage-wrap">
+      <div id="stage" class="stage"></div>
+      <div id="paneLabels" class="pane-labels"></div>
+      <div class="view-bar" role="toolbar" aria-label="Camera views">
+        <div id="viewButtons" class="seg"></div>
+        <button id="split" class="chip" title="Split view (S)">Split</button>
+        <button id="auto" class="chip" title="Auto-director (A)">Auto</button>
+        <div class="zoom">
+          <button id="zoomOut" class="chip" aria-label="Zoom out">−</button>
+          <button id="zoomIn" class="chip" aria-label="Zoom in">+</button>
+        </div>
+        <details class="overlays">
+          <summary class="chip">Overlays</summary>
+          <div class="menu">
+            <label><input type="checkbox" data-ov="fingers" checked /> Finger numbers</label>
+            <label><input type="checkbox" data-ov="strings" checked /> Active string</label>
+            <label><input type="checkbox" data-ov="ghost" checked /> Next finger</label>
+            <label><input type="checkbox" data-ov="bowArrow" checked /> Bow direction</label>
+            <label><input type="checkbox" data-ov="bowMarker" checked /> Bow contact point</label>
+          </div>
+        </details>
+      </div>
+      <div id="noteCard" class="note-card" aria-live="polite"></div>
+      <div id="busy" class="busy" hidden>Working out fingering and bowing…</div>
+    </section>
+    <aside id="inspector" class="inspector">
+      <h2>Note</h2>
+      <div id="noteTitle" class="note-title">–</div>
+      <div class="grid">
+        <label>String <select id="inString"><option value="">Auto</option><option value="0">G</option><option value="1">D</option><option value="2">A</option><option value="3">E</option></select></label>
+        <label>Finger <select id="inFinger"><option value="">Auto</option><option value="0">0 (open)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+        <label>Bow <select id="inBow"><option value="">Auto</option><option value="down">Down-bow</option><option value="up">Up-bow</option></select></label>
+        <div class="pos">Position <b id="inPos">–</b></div>
+      </div>
+      <div id="alts" class="alts"></div>
+      <button id="resetNote" class="btn ghost small">Reset this note</button>
+      <button id="resetAll" class="btn ghost small">Reset all changes</button>
+      <h2>Notes on this piece</h2>
+      <ul id="warnings" class="warnings"></ul>
+      <p class="hint">Pause and step through notes with ← and →. Changes apply to every repeat of the note and re-plan the phrase around it.</p>
+    </aside>
+  </main>
+
+  <footer class="transport">
+    <button id="prev" class="tbtn" title="Previous note (←)" aria-label="Previous note">⏮</button>
+    <button id="play" class="tbtn play" title="Play / pause (Space)" aria-label="Play">▶</button>
+    <button id="next" class="tbtn" title="Next note (→)" aria-label="Next note">⏭</button>
+    <div class="time"><span id="tNow">0:00</span> / <span id="tEnd">0:00</span></div>
+    <div id="seek" class="seek" role="slider" aria-label="Position" tabindex="0"><div id="seekFill" class="fill"></div><div id="loopBand" class="loop-band" hidden></div></div>
+    <label class="tempo"><span class="long">Tempo</span> <input id="tempo" type="range" min="25" max="150" step="5" value="100" /> <span id="tempoVal">100%</span></label>
+    <div class="loop">
+      <button id="loopA" class="chip" title="Loop start at this note">A</button>
+      <button id="loopB" class="chip" title="Loop end at this note">B</button>
+      <button id="loopToggle" class="chip" title="Loop on/off (L)">Loop</button>
+    </div>
+    <button id="metro" class="chip" title="Metronome">Click</button>
+    <button id="mute" class="chip" title="Mute">Sound</button>
+    <button id="noteToggle" class="chip mobile-only" aria-expanded="false">Note</button>
+  </footer>
+
+  <dialog id="aboutDlg" class="about">
+    <h2>Violin Virtuoso</h2>
+    <p>Open a violin part in MusicXML and watch it played. Fingering comes from Kenji Noguchi's open-source <a href="https://github.com/knoguchi/violin-fingering" target="_blank" rel="noopener">violin-fingering</a> engine; bowing follows the rules of yonah_ag's <a href="https://musescore.org/en/node/364096" target="_blank" rel="noopener">Down and Up Bow Tracker</a>, rewritten here. Scores are drawn with <a href="https://opensheetmusicdisplay.org" target="_blank" rel="noopener">OpenSheetMusicDisplay</a>, 3D with three.js.</p>
+    <p>Finger numbers, position numerals (I, II, III…) and bow marks are added to the score automatically. The note panel says whether each fingering was worked out by the app, came from the score, or was your choice. Computer fingerings are a starting point: check them with your teacher.</p>
+    <p><b>Keys:</b> Space play/pause · ← → step · 1–5 views · S split · A auto · L loop</p>
+    <p class="small">Free software under the GNU GPL v3.</p>
+    <form method="dialog"><button class="btn">Close</button></form>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

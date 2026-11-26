@@ -1,0 +1,3 @@
+[submodule "vendor/violin-fingering"]
+	path = vendor/violin-fingering
+	url = https://github.com/knoguchi/violin-fingering

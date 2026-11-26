@@ -1,0 +1,324 @@
+// pose = solve(timeline, t). A pure function of time: scrubbing, looping and stepping are exact.
+// Left hand: palm from the hand position, fingers by FABRIK to points on the strings,
+// arm by analytic two-bone IK. Bow: rigid, placed from stroke, contact point and string level.
+
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import type { BowStroke, NoteEvent, PerformanceTimeline } from '../engines/types';
+import {
+  FINGER_OFFSETS, HAIR_LENGTH, L, OPEN_PITCH, anchorForPosition, contactX, pressedTip, stopDistance,
+  stringAngle, stringPoint,
+} from './geometry';
+
+const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
+const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+// ---- Player rig (world, metres). Y up; the player faces +Z; their left is +X. ----
+export const UPPER_ARM = 0.3;
+export const FOREARM = 0.27;
+export const RIG = (() => {
+  const leftShoulder = v(0.165, 1.415, 0.0);
+  const rightShoulder = v(-0.175, 1.405, 0.0);
+  const head = v(0.035, 1.6, 0.045);
+  // Violin placement: the tail end rests under the chin at the left collarbone,
+  // the scroll points forward-left, the instrument is tilted with the E side lower.
+  const ex = v(-0.46, -0.07, -0.885).normalize(); // nut -> bridge
+  const tilt = (26 * Math.PI) / 180;
+  const right = v(-0.885, 0, 0.46).normalize(); // the player's right, seen along the strings
+  const ey0 = right.clone().multiplyScalar(Math.cos(tilt)).add(v(0, -Math.sin(tilt), 0)); // E side lower
+  const ez = v().crossVectors(ex, ey0).normalize();
+  const ey = v().crossVectors(ez, ex).normalize();
+  const violin = new Matrix4().makeBasis(ex, ey, ez);
+  const tail = v(0.5, 0, -0.035); // violin-frame point under the chin
+  const tailWorld = v(0.085, 1.455, 0.075);
+  const origin = tailWorld.clone().sub(tail.clone().applyMatrix4(new Matrix4().makeBasis(ex, ey, ez)));
+  violin.setPosition(origin);
+  return { leftShoulder, rightShoulder, head, violin, violinRot: new Quaternion().setFromRotationMatrix(violin) };
+})();
+
+export const FINGER_SEGMENTS = [
+  [0.04, 0.024, 0.02],
+  [0.044, 0.027, 0.021],
+  [0.041, 0.025, 0.02],
+  [0.032, 0.019, 0.018],
+];
+export const THUMB_SEGMENTS = [0.035, 0.03];
+/** Right wrist in the bow frame: behind the frog, above the stick, on the player's side. */
+export const GRIP = v(-0.03, 0.05, -0.065);
+
+export interface HandPose {
+  wrist: Vector3; palm: Vector3; knuckles: Vector3[]; fingers: Vector3[][]; thumb: Vector3[]; pressed: boolean[];
+}
+export interface ArmPose { shoulder: Vector3; elbow: Vector3; wrist: Vector3 }
+export interface Pose {
+  t: number;
+  current: NoteEvent | null;
+  next: NoteEvent | null;
+  stroke: BowStroke | null;
+  left: HandPose;
+  leftArm: ArmPose;
+  rightArm: ArmPose;
+  /** Bow frame -> world. Origin at the frog end of the hair; +X along the hair to the tip,
+   *  +Y from hair to stick, -Z towards the player. */
+  bowMatrix: Matrix4;
+  bowPoint: number;
+  bowDir: 'down' | 'up' | null;
+  bowLifted: boolean;
+  contactWorld: Vector3;
+  /** Hand position along the neck (violin frame x of the first finger), for cameras. */
+  handX: number;
+  activeStrings: number[];
+  labels: { text: string; at: Vector3 }[];
+  ghost: Vector3 | null;
+}
+
+// ---------- Left hand ----------
+interface HandState {
+  wrist: Vector3; palm: Vector3; knuckles: Vector3[]; tips: Vector3[]; pressed: boolean[]; thumb: Vector3; handX: number; refString: number;
+}
+
+function handState(note: NoteEvent | null): HandState {
+  const top = note ? note.pitches.length - 1 : 0;
+  const s = note ? note.strings[top] : 2;
+  const f = note ? note.fingers[top] : 0;
+  const pos = note?.position ?? 1;
+  const anchor = note && f > 0 && !note.unsolved
+    ? note.pitches[top] - OPEN_PITCH[s] - FINGER_OFFSETS[f - 1]
+    : anchorForPosition(pos);
+  const x1 = stopDistance(anchor);
+  const knuckles = [0, 1, 2, 3].map((k) => v(x1 - 0.026 + k * 0.0115, 0.0245, 0.0005 - k * 0.0015));
+  const tips: Vector3[] = [];
+  const pressed: boolean[] = [];
+  for (let k = 1; k <= 4; k++) {
+    const i = note ? note.fingers.findIndex((fi) => fi === k) : -1;
+    if (note && i >= 0 && !note.unsolved) {
+      tips.push(pressedTip(note.strings[i], stopDistance(note.pitches[i] - OPEN_PITCH[note.strings[i]])));
+      pressed.push(true);
+    } else if (f > 0 && k < f) {
+      // Lower fingers stay down on the string, as teachers ask.
+      tips.push(pressedTip(s, stopDistance(anchor + FINGER_OFFSETS[k - 1])));
+      pressed.push(true);
+    } else {
+      const hover = stringPoint(stringAngle(Math.min(3, s + (k > 2 ? 0.3 : 0))), stopDistance(anchor + FINGER_OFFSETS[k - 1]));
+      hover.z += 0.011 + 0.003 * k;
+      hover.y += 0.004;
+      tips.push(hover);
+      pressed.push(false);
+    }
+  }
+  const wrist = v(x1 - 0.034, 0.03 + 0.004 * (3 - s), -0.058);
+  const palm = v(x1 - 0.022, 0.028, -0.03);
+  const thumb = v(x1 - 0.004, -0.013, -0.014);
+  return { wrist, palm, knuckles, tips, pressed, thumb, handX: x1, refString: s };
+}
+
+function lerpV(a: Vector3, b: Vector3, w: number) { return a.clone().lerp(b, w); }
+
+function blendHands(a: HandState, b: HandState, w: number, wf: number): HandState {
+  return {
+    wrist: lerpV(a.wrist, b.wrist, w), palm: lerpV(a.palm, b.palm, w), thumb: lerpV(a.thumb, b.thumb, w),
+    knuckles: a.knuckles.map((k, i) => lerpV(k, b.knuckles[i], w)),
+    tips: a.tips.map((tp, i) => {
+      const changes = a.tips[i].distanceToSquared(b.tips[i]) > 1e-8;
+      const p = lerpV(tp, b.tips[i], wf);
+      if (changes) p.z += 0.008 * Math.sin(Math.PI * wf); // lift while moving
+      return p;
+    }),
+    pressed: wf < 0.5 ? a.pressed : b.pressed,
+    handX: a.handX + (b.handX - a.handX) * w,
+    refString: wf < 0.5 ? a.refString : b.refString,
+  };
+}
+
+/** FABRIK for a finger chain in the violin frame, bending up and away from the fingerboard. */
+function fingerChain(base: Vector3, tip: Vector3, lens: number[]): Vector3[] {
+  const total = lens.reduce((a, b) => a + b, 0);
+  const dir = tip.clone().sub(base);
+  const dist = dir.length();
+  const target = dist > total * 0.995 ? base.clone().add(dir.multiplyScalar((total * 0.995) / dist)) : tip.clone();
+  const pole = v(0.15, 0.35, 1).normalize();
+  const pts = [base.clone()];
+  let acc = 0;
+  for (const l of lens) {
+    acc += l;
+    const f = acc / total;
+    pts.push(base.clone().lerp(target, f).addScaledVector(pole, Math.sin(Math.PI * f) * total * 0.45));
+  }
+  for (let it = 0; it < 10; it++) {
+    pts[pts.length - 1].copy(target);
+    for (let i = pts.length - 2; i >= 0; i--) {
+      const d = pts[i].clone().sub(pts[i + 1]).normalize();
+      pts[i] = pts[i + 1].clone().addScaledVector(d, lens[i]);
+    }
+    pts[0].copy(base);
+    for (let i = 1; i < pts.length; i++) {
+      const d = pts[i].clone().sub(pts[i - 1]).normalize();
+      pts[i] = pts[i - 1].clone().addScaledVector(d, lens[i - 1]);
+    }
+  }
+  return pts;
+}
+
+/** Analytic two-bone IK. Returns the elbow, and clamps the wrist to reach. */
+export function twoBone(shoulder: Vector3, target: Vector3, a: number, b: number, pole: Vector3): ArmPose {
+  const d = target.clone().sub(shoulder);
+  let len = d.length();
+  const maxLen = a + b - 1e-4, minLen = Math.abs(a - b) + 1e-4;
+  const dirN = d.clone().normalize();
+  len = Math.min(maxLen, Math.max(minLen, len));
+  const wrist = shoulder.clone().addScaledVector(dirN, len);
+  const cosA = (a * a + len * len - b * b) / (2 * a * len);
+  const ang = Math.acos(Math.min(1, Math.max(-1, cosA)));
+  const side = pole.clone().sub(dirN.clone().multiplyScalar(pole.dot(dirN))).normalize();
+  const elbow = shoulder.clone()
+    .addScaledVector(dirN, Math.cos(ang) * a)
+    .addScaledVector(side, Math.sin(ang) * a);
+  return { shoulder: shoulder.clone(), elbow, wrist };
+}
+
+// ---------- Solver ----------
+export class PoseSolver {
+  private notes: NoteEvent[];
+  private strokes: BowStroke[];
+  private strokeById: Map<string, BowStroke>;
+  private shiftInto: Map<string, { tStart: number; tEnd: number }>;
+  private states = new Map<string, HandState>();
+
+  constructor(public tl: PerformanceTimeline) {
+    this.notes = tl.notes;
+    this.strokes = tl.strokes;
+    this.strokeById = new Map(tl.strokes.map((s) => [s.id, s]));
+    this.shiftInto = new Map(tl.shifts.map((s) => [s.toNote, s]));
+  }
+
+  private state(n: NoteEvent | null): HandState {
+    const key = n?.id ?? '-';
+    let s = this.states.get(key);
+    if (!s) { s = handState(n); this.states.set(key, s); }
+    return s;
+  }
+
+  /** Index of the last note starting at or before t (-1 if none). */
+  noteIndexAt(t: number): number {
+    let lo = 0, hi = this.notes.length - 1, ans = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.notes[mid].t0 <= t + 1e-9) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return ans;
+  }
+
+  solve(t: number): Pose {
+    const idx = this.noteIndexAt(t);
+    const cur = idx >= 0 ? this.notes[idx] : null;
+    const next = this.notes[idx + 1] ?? null;
+    const curFingered = cur && !cur.pizz ? cur : cur;
+    const A = this.state(curFingered ?? next);
+    const B = next ? this.state(next) : A;
+
+    // Hand blend window: the shift into the next note, or a short anticipation.
+    let w = 0, wf = 0;
+    if (next) {
+      const sh = this.shiftInto.get(next.id);
+      const fStart = next.t0 - 0.075;
+      wf = smooth((t - fStart) / (next.t0 - fStart));
+      if (sh) w = smooth((t - sh.tStart) / Math.max(1e-3, sh.tEnd - sh.tStart));
+      else w = wf;
+      if (sh) wf = Math.max(wf, w);
+    }
+    const H = blendHands(A, B, w, wf);
+
+    const V = RIG.violin;
+    const toW = (p: Vector3) => p.clone().applyMatrix4(V);
+    const fingersV = H.knuckles.map((k, i) => fingerChain(k, H.tips[i], FINGER_SEGMENTS[i]));
+    const thumbBase = lerpV(H.wrist, H.palm, 0.55).add(v(0.012, -0.012, 0.004));
+    const thumbMid = lerpV(thumbBase, H.thumb, 0.5).add(v(0.006, -0.004, -0.006));
+    const left: HandPose = {
+      wrist: toW(H.wrist), palm: toW(H.palm), knuckles: H.knuckles.map(toW),
+      fingers: fingersV.map((ch) => ch.map(toW)), thumb: [toW(thumbBase), toW(thumbMid), toW(H.thumb)], pressed: H.pressed,
+    };
+    const gLeft = (3 - H.refString) / 3; // 1 on the G string
+    const leftPole = v(0.25, 0.25 + 0.55 * gLeft, -1).normalize().applyQuaternion(RIG.violinRot);
+    const leftArm = twoBone(RIG.leftShoulder, left.wrist, UPPER_ARM, FOREARM, leftPole);
+
+    // ---- Bow ----
+    const bow = this.bowAt(t, idx);
+    const phi = bow.phi;
+    const n = v(0, Math.sin(phi), Math.cos(phi));
+    const u = v(0, -Math.cos(phi), Math.sin(phi)); // frog -> tip, towards the G side
+    const C = stringPoint(phi, contactX(bow.contact)).addScaledVector(n, 0.0008 + bow.lift);
+    const frog = C.clone().addScaledVector(u, -bow.b * HAIR_LENGTH);
+    const zAxis = v().crossVectors(u, n);
+    const bowLocal = new Matrix4().makeBasis(u, n, zAxis).setPosition(frog);
+    const bowMatrix = V.clone().multiply(bowLocal);
+    const grip = GRIP.clone().applyMatrix4(bowMatrix);
+    const gRight = Math.max(0, Math.min(1, (-phi / (1.5 * 0.25) + 1) / 2)); // 1 on G
+    const rightPole = v(-1, -1.1 + 0.9 * gRight, -0.35).normalize();
+    const rightArm = twoBone(RIG.rightShoulder, grip, UPPER_ARM, FOREARM, rightPole);
+
+    // ---- Overlays ----
+    const labels: { text: string; at: Vector3 }[] = [];
+    const sounding = cur && t <= cur.t1 + 0.06 ? cur : null;
+    if (sounding && !sounding.unsolved) {
+      sounding.fingers.forEach((f, i) => {
+        if (f === 0) {
+          const p = stringPoint(stringAngle(sounding.strings[i]), 0.018); p.z += 0.012;
+          labels.push({ text: '0', at: toW(p) });
+        }
+      });
+    }
+    H.pressed.forEach((pr, i) => {
+      if (pr && wf < 0.5 && sounding?.fingers.includes(i + 1)) labels.push({ text: String(i + 1), at: toW(H.tips[i].clone().add(v(0, 0, 0.016))) });
+    });
+    let ghost: Vector3 | null = null;
+    if (next && !next.unsolved) {
+      const top = next.pitches.length - 1;
+      const f = next.fingers[top];
+      if (f > 0 && (!cur || cur.fingers[cur.pitches.length - 1] !== f || cur.strings[cur.pitches.length - 1] !== next.strings[top] || cur.pitches[cur.pitches.length - 1] !== next.pitches[top]))
+        ghost = toW(pressedTip(next.strings[top], stopDistance(next.pitches[top] - OPEN_PITCH[next.strings[top]])));
+    }
+
+    return {
+      t, current: cur, next, stroke: bow.stroke, left, leftArm, rightArm, bowMatrix, bowPoint: bow.b,
+      bowDir: bow.stroke?.dir ?? null, bowLifted: bow.lift > 0.004, contactWorld: toW(C), handX: H.handX,
+      activeStrings: sounding && !sounding.unsolved ? sounding.strings : [], labels, ghost,
+    };
+  }
+
+  private bowAt(t: number, idx: number) {
+    const cur = idx >= 0 ? this.notes[idx] : null;
+    const next = this.notes[idx + 1] ?? null;
+    const angleOf = (n: NoteEvent | null) => (n ? n.strings.reduce((a: number, s) => a + stringAngle(s), 0) / n.strings.length : stringAngle(2));
+    let phi = angleOf(cur ?? next);
+    if (next) {
+      const w = smooth((t - (next.t0 - 0.06)) / 0.06);
+      phi += (angleOf(next) - phi) * w;
+    }
+    // Stroke covering t.
+    let lo = 0, hi = this.strokes.length - 1, si = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.strokes[mid].t0 <= t) { si = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    const s = si >= 0 ? this.strokes[si] : null;
+    const ns = this.strokes[si + 1] ?? null;
+    let b: number, lift = 0, contact = s?.contact ?? ns?.contact ?? 0.5, stroke: BowStroke | null = null;
+    if (s && t <= s.t1) {
+      const u = (t - s.t0) / Math.max(1e-3, s.t1 - s.t0);
+      const e = 0.75 * u + 0.25 * smooth(u);
+      b = s.bowFrom + (s.bowTo - s.bowFrom) * e;
+      stroke = s;
+    } else {
+      const b0 = s ? s.bowTo : ns ? ns.bowFrom : 0.5;
+      const b1 = ns ? ns.bowFrom : b0;
+      const gStart = s ? s.t1 : 0, gEnd = ns ? ns.t0 : t;
+      const w = smooth((t - gStart) / Math.max(1e-3, gEnd - gStart));
+      b = b0 + (b1 - b0) * w;
+      if (Math.abs(b1 - b0) > 0.02) lift = 0.03 * Math.sin(Math.PI * w);
+      if (ns) contact = contact + (ns.contact - contact) * w;
+    }
+    if (cur?.pizz && t <= cur.t1 + 0.2) lift = Math.max(lift, 0.05);
+    if (!this.strokes.length) lift = 0.05;
+    void L;
+    return { b, lift, contact, phi, stroke: stroke ?? (cur?.stroke ? this.strokeById.get(cur.stroke) ?? null : null) };
+  }
+}
