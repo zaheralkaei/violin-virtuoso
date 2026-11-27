@@ -18,6 +18,7 @@ Free software under the GNU GPL v3 (see `LICENSE`). The in-app **?** page is the
 - **Model**: a carved, arched violin with spruce and flamed-maple textures, purfling, f-holes, a swept scroll, pegs, fine tuner, chin rest and shoulder rest; a bow with tapered stick, frog, winding and hatchet head; a player whose jaw rests on the chin rest. All built in code, lit with soft studio reflections.
 - **Practise**: tempo from 25% to 150% without changing pitch, A–B loop, metronome, and note-by-note stepping (← and →).
 - **Edit**: change any note's string, finger or bow direction, or pick one of the suggested alternatives. The rest of the phrase is re-planned around your change.
+- **Sound**: a physical model of the bowed violin (AudioWorklet), one waveguide string per violin string, driven by a stick-slip bow. Slurs join without re-attack, bow changes articulate, shifts slide, fingered notes get vibrato and open strings do not, dynamics change bow speed and contact point, and pizzicato is plucked. A modelled violin-body resonance and a small room follow. After J. O. Smith's waveguide bowed string and the STK Bowed instrument (Cook and Scavone). A simple oscillator voice remains as a fallback.
 - **Export** the score with fingerings, position numerals, string numbers and bow marks as MusicXML, ready to open in MuseScore.
 
 ## Run it
@@ -42,7 +43,7 @@ If you cloned without `--recursive`, run `git submodule update --init` to fetch 
 | `src/engines` | Fingering adapter around the vendored engine, bowing engine, and timeline builder. Runs in a Web Worker |
 | `src/pose` | `PoseSolver.solve(t)`: violin geometry, hand shapes, finger FABRIK, two-bone arm IK, bow placement. A pure function of time |
 | `src/render` | three.js models built in code (`models.ts`), procedural wood and floor textures (`textures.ts`), camera rigs, split view and overlays (`stage.ts`) |
-| `src/audio` | Web Audio synthesis and the master clock everything follows |
+| `src/audio` | Bowed-string model (`bowed-worklet.js`), instrument and body/room chain (`instrument.ts`), and the master clock (`engine.ts`) |
 | `src/ui` | Score view (OpenSheetMusicDisplay), fingering map and bow meter (`hud.ts`), styles; `src/main.ts` wires it together |
 | `vendor/violin-fingering` | The fingering engine, as a git submodule, unchanged. A Vite plugin serves it as an ES module |
 | `tools/make-samples.mjs` | Generates the bundled public-domain sample pieces |
@@ -53,7 +54,7 @@ Everything downstream reads one object, the Performance Timeline (`src/engines/t
 
 - One violin part and one voice at a time (double stops and chords are supported). Grace notes are skipped.
 - D.C. and D.S. jumps are not expanded yet; repeat barlines and voltas are.
-- The sound is a synthesised approximation, not recorded samples.
+- The sound is a physical model, not recorded samples; there is no automatic phrasing or rubato.
 - The player is stylised. There is no vibrato motion and no body sway.
 - Computer fingerings are a starting point: check them with a teacher.
 

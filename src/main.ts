@@ -2,6 +2,7 @@
 // cursor, 3D stage and the inspector from one clock.
 
 import { AudioEngine } from './audio/engine';
+import { renderOffline } from './audio/instrument';
 import { alternatives as altsDirect, buildTimeline } from './engines/timeline';
 import type { Alternative, AnalysisOptions, Level, NoteEvent, Override, PerformanceTimeline } from './engines/types';
 import { STRING_NAMES } from './engines/types';
@@ -219,6 +220,21 @@ function wire() {
   document.querySelectorAll<HTMLButtonElement>('.about-nav button').forEach((b) => {
     b.onclick = () => document.getElementById(b.dataset.go!)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+  // Close open menus and panels with a click or tap anywhere outside them.
+  const closeNote = () => { $('inspector').classList.remove('open'); $('noteToggle').setAttribute('aria-expanded', 'false'); };
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target as Node;
+    document.querySelectorAll<HTMLDetailsElement>('details.overlays[open]').forEach((d) => { if (!d.contains(t)) d.open = false; });
+    if ($('inspector').classList.contains('open') && !$('inspector').contains(t) && !$('noteToggle').contains(t)) closeNote();
+  });
+  document.querySelectorAll<HTMLDialogElement>('dialog').forEach((dlg) => {
+    dlg.addEventListener('click', (e) => {
+      const r = dlg.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (e.target === dlg && !inside) dlg.close();
+    });
+  });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeNote(); document.querySelectorAll<HTMLDetailsElement>('details.overlays[open]').forEach((d) => (d.open = false)); } });
   $('noteToggle').onclick = () => {
     const open = $('inspector').classList.toggle('open');
     $('noteToggle').setAttribute('aria-expanded', String(open));
@@ -419,4 +435,4 @@ wire();
 syncViewUi();
 initSamples();
 requestAnimationFrame(frame);
-(window as unknown as { vv: unknown }).vv = { audio, stage, get tl() { return tl; }, seekTo, step, setSingleView, toggleSplit };
+(window as unknown as { vv: unknown }).vv = { audio, stage, get tl() { return tl; }, seekTo, step, setSingleView, toggleSplit, renderOffline };

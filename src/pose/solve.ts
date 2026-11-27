@@ -13,7 +13,7 @@ const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 // ---- Player rig (world, metres). Y up; the player faces +Z; their left is +X. ----
-export const UPPER_ARM = 0.3;
+export const UPPER_ARM = 0.31;
 export const FOREARM = 0.27;
 export const RIG = (() => {
   const leftShoulder = v(0.165, 1.415, 0.0);
@@ -39,15 +39,16 @@ export const RIG = (() => {
   return { leftShoulder, rightShoulder, head, headQuat, eye, violin, violinRot: new Quaternion().setFromRotationMatrix(violin) };
 })();
 
+// Adult hand: proximal, middle and distal phalanx lengths per finger (index to little).
 export const FINGER_SEGMENTS = [
-  [0.04, 0.024, 0.02],
-  [0.044, 0.027, 0.021],
-  [0.041, 0.025, 0.02],
-  [0.032, 0.019, 0.018],
+  [0.045, 0.026, 0.02],
+  [0.05, 0.031, 0.022],
+  [0.047, 0.029, 0.021],
+  [0.036, 0.022, 0.019],
 ];
 export const THUMB_SEGMENTS = [0.035, 0.03];
 /** Right wrist in the bow frame: behind the frog, above the stick, on the player's side. */
-export const GRIP = v(-0.03, 0.05, -0.065);
+export const GRIP = v(-0.045, 0.085, -0.1);
 
 export interface HandPose {
   wrist: Vector3; palm: Vector3; knuckles: Vector3[]; fingers: Vector3[][]; thumb: Vector3[]; pressed: boolean[];
@@ -89,7 +90,8 @@ function handState(note: NoteEvent | null): HandState {
     ? note.pitches[top] - OPEN_PITCH[s] - FINGER_OFFSETS[f - 1]
     : anchorForPosition(pos);
   const x1 = stopDistance(anchor);
-  const knuckles = [0, 1, 2, 3].map((k) => v(x1 - 0.026 + k * 0.0115, 0.0245, 0.0005 - k * 0.0015));
+  // Knuckles about 1.65 cm apart along the neck, the little finger's a little further out.
+  const knuckles = [0, 1, 2, 3].map((k) => v(x1 - 0.031 + k * 0.0165, 0.025 + 0.0035 * k, 0.003 - 0.002 * k));
   const tips: Vector3[] = [];
   const pressed: boolean[] = [];
   for (let k = 1; k <= 4; k++) {
@@ -109,9 +111,10 @@ function handState(note: NoteEvent | null): HandState {
       pressed.push(false);
     }
   }
-  const wrist = v(x1 - 0.034, 0.03 + 0.004 * (3 - s), -0.058);
-  const palm = v(x1 - 0.022, 0.028, -0.03);
-  const thumb = v(x1 - 0.004, -0.013, -0.014);
+  // Wrist about 9 cm below the knuckles (palm length), kept straight under the neck.
+  const wrist = v(x1 - 0.05, 0.036 + 0.004 * (3 - s), -0.084);
+  const palm = v(x1 - 0.03, 0.034, -0.042);
+  const thumb = v(x1 - 0.006, -0.013, -0.016);
   return { wrist, palm, knuckles, tips, pressed, thumb, handX: x1, refString: s };
 }
 

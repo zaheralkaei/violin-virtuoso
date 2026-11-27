@@ -164,6 +164,7 @@
     <h3 id="ab-how">How it decides</h3>
     <p><b>Fingering.</b> For every note the app lists each way to play it: which string, which finger, which position. It then picks the sequence that is easiest overall, the way a teacher would: few and short shifts, no awkward stretches, few string crossings, the key signature's usual hand shape, and open strings where they suit the level. This uses Kenji Noguchi's open-source <a href="https://github.com/knoguchi/violin-fingering" target="_blank" rel="noopener">violin-fingering</a> engine.</p>
     <p><b>Bowing.</b> Notes under a slur share one bow; written bow marks are kept; otherwise the bow changes direction on every stroke, and a piece that starts with an upbeat starts up-bow. These rules follow yonah_ag's <a href="https://musescore.org/en/node/364096" target="_blank" rel="noopener">Down and Up Bow Tracker</a> for MuseScore. On top of that the app plans how much bow each stroke needs from its length and loudness, keeps track of where on the bow you are, lifts and starts again in rests when a stroke would not fit, and places the bow nearer the bridge for loud notes and nearer the fingerboard for soft or fast ones.</p>
+    <p><b>Sound.</b> The violin you hear is not a recording but a physical model of bowed strings, worked out as you listen. Each of the four strings vibrates on its own and is driven by the bow's grip-and-slip on the string, so the tone changes the way a real one does: slurred notes join without a new attack, a new bow stroke gives a small articulation, shifts slide a little, fingered notes get vibrato while open strings do not, louder notes are bowed faster and closer to the bridge, and pizzicato is plucked and rings on. The sound then passes through the resonances of a violin body and a small room. It is based on Julius O. Smith's waveguide bowed string and the bowed-string model in Perry Cook and Gary Scavone's Synthesis ToolKit.</p>
     <p><b>Exporting.</b> <b>Export MusicXML</b> writes the finger numbers, string numbers, positions and bow marks into the score so you can open, print or keep editing it in MuseScore or any notation program.</p>
     <p class="small">Computer fingerings and bowings are a good starting point, not the last word: check them with your teacher, and change anything that does not suit your hand.</p>
 
@@ -181,7 +182,7 @@
     <ul>
       <li>One violin part at a time; one melody line plus double stops and chords. Grace notes are left out.</li>
       <li>Repeat signs and 1st/2nd endings are played; D.C. and D.S. jumps are not yet.</li>
-      <li>The sound is made by the computer, not recorded from a violin, and has no expressive shaping.</li>
+      <li>The sound is a computer model of a violin, not a recording: it has bow strokes, slurs, vibrato and pizzicato, but no rubato or phrasing of its own.</li>
       <li>The violinist is a simplified figure: no vibrato movement and no body sway.</li>
     </ul>
 
