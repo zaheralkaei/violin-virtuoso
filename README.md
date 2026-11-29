@@ -4,6 +4,8 @@ Open a violin score and watch a 3D violinist play it. The app works out a finger
 
 **Idea: Zaher Alkaei.** Give violin students a teacher's-eye view of any piece: which string, which finger and which part of the bow to use for every note, played by a 3D violinist they can watch from every angle.
 
+**A learning aid, not a teacher.** Violin Virtuoso is made to support students in their practice and between lessons. It does not replace a qualified violin teacher.
+
 Free software under the GNU GPL v3 (see `LICENSE`). The in-app **?** page is the full user guide.
 
 ## What it does
@@ -24,7 +26,7 @@ Free software under the GNU GPL v3 (see `LICENSE`). The in-app **?** page is the
 ## Run it
 
 ```bash
-git clone --recursive <this repo>
+git clone --recursive https://github.com/zaheralkaei/violin-virtuoso
 cd violin-virtuoso
 npm install
 npm run dev        # http://localhost:5173
@@ -57,6 +59,13 @@ Everything downstream reads one object, the Performance Timeline (`src/engines/t
 - The sound is a physical model, not recorded samples; there is no automatic phrasing or rubato.
 - The player is stylised. There is no vibrato motion and no body sway.
 - Computer fingerings are a starting point: check them with a teacher.
+
+## Disclaimer
+
+- The fingerings, bowings, hand positions and movements shown are computer-generated **suggestions**. They may not suit a particular player, level or piece, and the 3D violinist is a simplified model, not an exact guide to posture or technique.
+- Practising with poor posture, too much tension, too long without breaks, or with movements that do not fit your body **can lead to strain and injury**. If you feel pain, numbness or tingling, stop and get advice.
+- **Always check your playing with a professional violin teacher**, and follow their advice over this app's.
+- Violin Virtuoso is provided **as is**, for learning and information, **without any warranty**. Its authors and contributors accept no responsibility or liability for any injury, loss or damage resulting from its use. Use it at your own risk. (See also sections 15 and 16 of the GNU GPL v3.)
 
 ## Credits
 

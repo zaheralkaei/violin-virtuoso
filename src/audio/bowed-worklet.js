@@ -107,7 +107,7 @@ class BowedString {
 
 const OPEN = [196.0, 293.66, 440.0, 659.26];
 const TUNE = 0.3; // measured residual, in samples
-const LEVEL_EXP = 1.1;
+const LEVEL_EXP = 0.85;
 
 class BowedProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -172,7 +172,7 @@ class BowedProcessor extends AudioWorkletProcessor {
       while (this.queue.length && this.queue[0].time <= t) this.apply(this.queue.shift());
       let y = 0;
       for (let k = 0; k < 4; k++) y += this.strings[k].tick();
-      out[i] = y * 0.2;
+      out[i] = y * 0.085;
     }
     for (let c = 1; c < outputs[0].length; c++) outputs[0][c].set(out);
     return true;

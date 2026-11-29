@@ -217,7 +217,12 @@ function wire() {
     catch { $('exMsg').textContent = 'Copying was blocked here; use Download instead.'; }
   };
   $('about').onclick = () => $<HTMLDialogElement>('aboutDlg').showModal();
-  document.querySelectorAll<HTMLButtonElement>('.about-nav button').forEach((b) => {
+  // First visit: the learning-aid notice and safety disclaimer, until acknowledged.
+  const NOTICE_KEY = 'vv:notice:v1';
+  if (!store.get(NOTICE_KEY, false)) $('notice').hidden = false;
+  $('noticeOk').onclick = () => { $('notice').hidden = true; store.set(NOTICE_KEY, true); };
+  $('noticeMore').onclick = () => { $<HTMLDialogElement>('aboutDlg').showModal(); document.getElementById('ab-disclaimer')?.scrollIntoView({ block: 'start' }); };
+  document.querySelectorAll<HTMLButtonElement>('.about-nav button, .about button.link').forEach((b) => {
     b.onclick = () => document.getElementById(b.dataset.go!)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   // Close open menus and panels with a click or tap anywhere outside them.

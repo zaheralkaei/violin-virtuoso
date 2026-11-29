@@ -62,6 +62,12 @@
       <div id="hud" class="hud"></div>
       <div id="noteCard" class="note-card" aria-live="polite"></div>
       <div id="busy" class="busy" hidden>Working out fingering and bowing…</div>
+      <div id="notice" class="notice" role="dialog" aria-labelledby="noticeTitle" hidden>
+        <h3 id="noticeTitle">A learning aid, not a teacher</h3>
+        <p>Violin Virtuoso helps you practise between lessons. Its fingerings, bowings and movements are suggestions made by a computer. Practising with poor posture, too much tension or habits that don't suit your body can lead to strain and injury.</p>
+        <p>Always check your playing with a qualified violin teacher. Use of this app is at your own risk.</p>
+        <div class="notice-actions"><button id="noticeMore" class="btn ghost">Read more</button><button id="noticeOk" class="btn primary">I understand</button></div>
+      </div>
     </section>
     <aside id="inspector" class="inspector">
       <h2>Note</h2>
@@ -111,10 +117,11 @@
       <form method="dialog"><button class="btn ghost" aria-label="Close">Close</button></form>
     </header>
     <p class="idea"><b>An idea by Zaher Alkaei.</b> Give violin students a teacher's-eye view of any piece: which string, which finger and which part of the bow to use for every note, played by a 3D violinist you can watch from every angle.</p>
+    <p class="purpose"><b>A learning aid, not a teacher.</b> Violin Virtuoso is made to support students in their practice and between lessons. It does not replace a qualified violin teacher, who can see and hear how you actually play. See the <button class="link" data-go="ab-disclaimer">disclaimer</button>.</p>
     <nav class="about-nav" aria-label="About sections">
       <button data-go="ab-start">Getting started</button><button data-go="ab-see">What you see</button><button data-go="ab-colours">Colours</button>
       <button data-go="ab-views">Views</button><button data-go="ab-practise">Practising</button><button data-go="ab-edit">Changing it</button>
-      <button data-go="ab-how">How it decides</button><button data-go="ab-keys">Keys</button><button data-go="ab-limits">Limits</button><button data-go="ab-credits">Credits</button>
+      <button data-go="ab-how">How it decides</button><button data-go="ab-keys">Keys</button><button data-go="ab-limits">Limits</button><button data-go="ab-disclaimer">Disclaimer</button><button data-go="ab-credits">Credits</button>
     </nav>
 
     <h3 id="ab-start">Getting started</h3>
@@ -186,6 +193,14 @@
       <li>The violinist is a simplified figure: no vibrato movement and no body sway.</li>
     </ul>
 
+    <h3 id="ab-disclaimer">Disclaimer: practise safely</h3>
+    <ul>
+      <li><b>Suggestions only.</b> The fingerings, bowings, hand positions and movements in this app are worked out by a computer. They are suggestions and may not suit your hand, your level or the piece. The 3D violinist is a simplified model, not an exact guide to posture or technique.</li>
+      <li><b>Bad habits can hurt.</b> Practising with poor posture, too much tension, too long without breaks, or with movements that do not fit your body can lead to strain and injury, sometimes lasting. If you feel pain, numbness or tingling, stop and get advice.</li>
+      <li><b>Check with a teacher.</b> Always have your posture, hold, fingering and bowing checked by a professional violin teacher, and follow their advice over this app's.</li>
+      <li><b>No responsibility.</b> Violin Virtuoso is provided as is, for learning and information, without any warranty. Its authors and contributors accept no responsibility or liability for any injury, loss or damage that may result from using it. You use it at your own risk.</li>
+    </ul>
+
     <h3 id="ab-credits">Credits</h3>
     <ul>
       <li>Idea: <b>Zaher Alkaei</b>.</li>
@@ -194,7 +209,7 @@
       <li>Score drawing: <a href="https://opensheetmusicdisplay.org" target="_blank" rel="noopener">OpenSheetMusicDisplay</a> (BSD-3-Clause). 3D: <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT). The violin, bow and player are built in code; no outside models.</li>
       <li>Designed and built with Claude by Anthropic.</li>
     </ul>
-    <p class="small">Violin Virtuoso is free software under the GNU General Public License v3.</p>
+    <p class="small">Violin Virtuoso is free software under the GNU General Public License v3. Source code: <a href="https://github.com/zaheralkaei/violin-virtuoso" target="_blank" rel="noopener">github.com/zaheralkaei/violin-virtuoso</a>.</p>
   </dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -86,6 +86,13 @@ select { background: var(--panel-2); border: 1px solid var(--line); border-radiu
 .hud-cap { font-size: 12px; line-height: 1.45; width: 146px; color: var(--text); overflow-wrap: anywhere; }
 .hud-cap .muted { color: var(--muted); }
 .hud-meter canvas, .hud-map canvas { display: block; }
+.notice { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 24px)); background: var(--panel); border: 1px solid var(--accent-2); border-radius: 14px; padding: 16px 18px 14px; box-shadow: 0 20px 60px rgba(0,0,0,.55); z-index: 20; line-height: 1.5; font-size: 14px; }
+.notice h3 { margin: 0 0 6px; font-size: 17px; color: var(--accent-2); }
+.notice p { margin: 0 0 8px; }
+.notice-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.btn.primary { background: var(--accent); color: #04121c; border-color: var(--accent); font-weight: 650; }
+.purpose { border-left: 3px solid var(--accent-2); padding: 4px 0 4px 12px; margin: 8px 0 10px; }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 .busy { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 13px; }
 
 .transport { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--panel); border-top: 1px solid var(--line); flex-wrap: wrap; }

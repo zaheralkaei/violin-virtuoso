@@ -26,7 +26,7 @@ function bodyImpulse(ctx: BaseAudioContext): AudioBuffer {
   const d = buf.getChannelData(0);
   const r = rng(17);
   const modes: [number, number, number][] = [
-    [275, 22, 1.0], [405, 28, 0.35], [460, 30, 0.85], [540, 30, 0.9], [700, 32, 0.45], [880, 36, 0.4],
+    [196, 18, 0.55], [275, 20, 1.8], [405, 26, 0.55], [460, 28, 1.25], [540, 28, 1.25], [700, 32, 0.5], [880, 36, 0.4],
     [1050, 38, 0.45], [1300, 40, 0.35], [1600, 42, 0.3], [2000, 40, 0.35], [2350, 34, 0.6], [2600, 34, 0.65],
     [2900, 36, 0.5], [3300, 40, 0.35], [3900, 46, 0.22], [4600, 50, 0.14], [5400, 55, 0.08],
   ];
@@ -38,7 +38,7 @@ function bodyImpulse(ctx: BaseAudioContext): AudioBuffer {
   let peak = 0;
   for (let n = 0; n < len; n++) peak = Math.max(peak, Math.abs(d[n]));
   for (let n = 0; n < len; n++) d[n] /= peak * 6;
-  d[0] += 0.6; // some direct string sound
+  d[0] += 0.45; // some direct string sound
   return buf;
 }
 
@@ -65,18 +65,28 @@ export function buildChain(ctx: BaseAudioContext) {
   const body = ctx.createConvolver();
   body.normalize = false;
   body.buffer = bodyImpulse(ctx);
-  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 110;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 55;
+  // Warmth: lift the body's low register, ease the nasal middle a little.
+  const warm = ctx.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 380; warm.gain.value = 3.5;
+  const nasal = ctx.createBiquadFilter(); nasal.type = 'peaking'; nasal.frequency.value = 1500; nasal.Q.value = 1.1; nasal.gain.value = -1.5;
+  // The "bridge hill": the lift around 2.5 kHz that gives a violin its brilliance.
+  const hill = ctx.createBiquadFilter(); hill.type = 'peaking'; hill.frequency.value = 2600; hill.Q.value = 0.8; hill.gain.value = 7;
   const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 9000; air.Q.value = 0.5;
   const dry = ctx.createGain(); dry.gain.value = 0.85;
   const room = ctx.createConvolver(); room.buffer = roomImpulse(ctx);
   const wet = ctx.createGain(); wet.gain.value = 0.2;
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -20; comp.ratio.value = 3.5; comp.attack.value = 0.006; comp.release.value = 0.25;
-  const master = ctx.createGain(); master.gain.value = 0.8;
-  input.connect(body); body.connect(hp); hp.connect(air);
+  const master = ctx.createGain(); master.gain.value = 0.7;
+  // Soft limiter: rounds off the rare peak instead of clipping it.
+  const limit = ctx.createWaveShaper();
+  const curve = new Float32Array(2048);
+  for (let i = 0; i < curve.length; i++) { const x = (i / (curve.length - 1)) * 2 - 1; curve[i] = 0.92 * Math.tanh(1.25 * x) / Math.tanh(1.25); }
+  limit.curve = curve;
+  input.connect(body); body.connect(hp); hp.connect(warm); warm.connect(nasal); nasal.connect(hill); hill.connect(air);
   air.connect(dry); dry.connect(comp);
   air.connect(room); room.connect(wet); wet.connect(comp);
-  comp.connect(master); master.connect(ctx.destination);
+  comp.connect(master); master.connect(limit); limit.connect(ctx.destination);
   return { input, master };
 }
 
@@ -145,10 +155,13 @@ export class Instrument {
       const long = n.t1 - n.t0 > 0.28;
       this.post({
         type: 'bow', time: start, string: s, freq,
-        vel: Math.min(1, 0.22 + 0.72 * n.dynamic + (accent ? 0.15 : 0)) * (n.pitches.length > 1 ? 0.72 : 1),
-        force: Math.min(0.92, 0.5 + 0.35 * n.dynamic + (accent ? 0.1 : 0)),
-        // bow nearer the bridge (smaller beta) when playing louder
-        beta: 0.125 - 0.05 * n.dynamic,
+        // Bow settings chosen by sweeping the model: at about 0.14 of the string from the
+        // bridge, with firm weight, every note speaks cleanly from soft to loud. Dynamics
+        // change bow speed, as players do. (Too little weight, or a bow point too near the
+        // bridge, flips the string into a thin, octave-like double slip.)
+        vel: Math.min(1, 0.35 + 0.6 * n.dynamic + (accent ? 0.1 : 0)) * (n.pitches.length > 1 ? 0.8 : 1),
+        force: Math.min(1, 0.9 + 0.1 * n.dynamic),
+        beta: 0.145 - 0.01 * n.dynamic,
         attack: legato ? 0.012 : sameStroke ? 0.02 : accent ? 0.022 : 0.055,
         glide: legato ? (shifted ? 0.07 : 0.018) : 0,
         vib: fingered && long ? 0.0085 : 0,
