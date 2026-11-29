@@ -71,7 +71,9 @@ export function buildChain(ctx: BaseAudioContext) {
   const nasal = ctx.createBiquadFilter(); nasal.type = 'peaking'; nasal.frequency.value = 1500; nasal.Q.value = 1.1; nasal.gain.value = -1.5;
   // The "bridge hill": the lift around 2.5 kHz that gives a violin its brilliance.
   const hill = ctx.createBiquadFilter(); hill.type = 'peaking'; hill.frequency.value = 2600; hill.Q.value = 0.8; hill.gain.value = 7;
-  const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 9000; air.Q.value = 0.5;
+  // A touch more air on top: the model's string is darker than a real one above 5 kHz.
+  const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 11000; air.Q.value = 0.5;
+  const sheen = ctx.createBiquadFilter(); sheen.type = 'highshelf'; sheen.frequency.value = 5000; sheen.gain.value = 3;
   const dry = ctx.createGain(); dry.gain.value = 0.85;
   const room = ctx.createConvolver(); room.buffer = roomImpulse(ctx);
   const wet = ctx.createGain(); wet.gain.value = 0.2;
@@ -83,7 +85,7 @@ export function buildChain(ctx: BaseAudioContext) {
   const curve = new Float32Array(2048);
   for (let i = 0; i < curve.length; i++) { const x = (i / (curve.length - 1)) * 2 - 1; curve[i] = 0.92 * Math.tanh(1.25 * x) / Math.tanh(1.25); }
   limit.curve = curve;
-  input.connect(body); body.connect(hp); hp.connect(warm); warm.connect(nasal); nasal.connect(hill); hill.connect(air);
+  input.connect(body); body.connect(hp); hp.connect(warm); warm.connect(nasal); nasal.connect(hill); hill.connect(sheen); sheen.connect(air);
   air.connect(dry); dry.connect(comp);
   air.connect(room); room.connect(wet); wet.connect(comp);
   comp.connect(master); master.connect(limit); limit.connect(ctx.destination);
@@ -165,12 +167,15 @@ export class Instrument {
         attack: legato ? 0.012 : sameStroke ? 0.02 : accent ? 0.022 : 0.055,
         glide: legato ? (shifted ? 0.07 : 0.018) : 0,
         vib: fingered && long ? 0.0085 : 0,
+        // Long notes in their own bow swell slightly and ease off, as a player shapes them.
+        dur: end - start,
+        swell: !legato && end - start > 0.6 ? Math.min(0.14, 0.06 + 0.06 * (end - start)) : 0,
       });
       // Release unless the next note carries on in the same bow on this string.
       const carriesOn = !!next && !!next.stroke && next.stroke === n.stroke && next.t0 - n.t1 < 0.03 && next.strings.includes(s as 0) && !next.pizz;
       if (!carriesOn) {
         const sameNext = !!next && next.stroke !== n.stroke && next.t0 - n.t1 < 0.03 && next.strings.includes(s as 0);
-        this.post({ type: 'release', time: end, string: s, release: stacc ? 0.03 : sameNext ? 0.035 : 0.07 });
+        this.post({ type: 'release', time: end, string: s, release: stacc ? 0.03 : sameNext ? 0.035 : 0.07, open: !fingered });
       }
     });
   }
