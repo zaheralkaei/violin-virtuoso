@@ -2,6 +2,8 @@
 
 Open a violin score and watch a 3D violinist play it. The app works out a fingering (string, finger, position) and a bowing (direction, how much bow, which string level) for every note. It then plays the piece with sound, a moving score cursor, and close-up cameras on the fingerboard and the bow.
 
+**Try it live: [violin-virtuoso.netlify.app](https://violin-virtuoso.netlify.app)**
+
 **Idea: Zaher Alkaei.** Give violin students a teacher's-eye view of any piece: which string, which finger and which part of the bow to use for every note, played by a 3D violinist they can watch from every angle.
 
 **A learning aid, not a teacher.** Violin Virtuoso is made to support students in their practice and between lessons. It does not replace a qualified violin teacher.
