@@ -113,7 +113,7 @@ export class Stage {
     }
     this.arrow = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
     this.arrow.renderOrder = 10;
-    this.arrow.scale.set(0.05, 0.025, 1);
+    this.arrow.scale.set(0.034, 0.017, 1);
     s.add(this.arrow);
 
     this.orbit = new OrbitControls(this.freeCam, this.renderer.domElement);
@@ -245,7 +245,6 @@ export class Stage {
     this.bow.marker.visible = this.overlays.bowMarker && !pose.bowLifted;
 
     this.violin.strings.forEach((m, i) => m.setMaterial(this.overlays.strings && pose.activeStrings.includes(i) ? MATS.stringActive : MATS.strings[i]));
-    for (const sp of this.nameSprites) sp.visible = this.overlays.names;
     this.labels.forEach((sp, i) => {
       const lab = pose.labels[i];
       sp.visible = this.overlays.fingers && !!lab;
@@ -257,16 +256,18 @@ export class Stage {
     if (pose.bowDir) {
       this.arrow.material.map = this.texture('', pose.bowDir);
       this.arrow.material.needsUpdate = true;
+      // Above the strings a little towards the fingerboard: clear of the bow, which lies
+      // across the strings at the contact point, and of the bow hand at the frog.
       const up = V3(0, 0, 1).applyQuaternion(RIG.violinRot);
-      const towardsE = V3(0, 1, 0).applyQuaternion(RIG.violinRot);
-      this.arrow.position.copy(pose.contactWorld).addScaledVector(up, 0.028).addScaledVector(towardsE, 0.085);
+      const towardsNut = V3(-1, 0, 0).applyQuaternion(RIG.violinRot);
+      this.arrow.position.copy(pose.contactWorld).addScaledVector(up, 0.03).addScaledVector(towardsNut, 0.06);
     }
 
     // Cameras follow smoothly.
     this.handX += (pose.handX - this.handX) * (1 - Math.exp(-dt * 6));
     for (const pane of this.panes) {
       if (pane.view === 'free') continue;
-      const want = this.rig(pane.view, pose);
+      const want = this.rig(pane.view, pose, pane.rect.w / Math.max(1, pane.rect.h));
       const k = this.clock < pane.switchUntil ? 5 : 14;
       const a = 1 - Math.exp(-dt * k);
       pane.pos.lerp(want.pos, a);
@@ -280,11 +281,13 @@ export class Stage {
   }
 
   /** Where each rig wants its camera. */
-  private rig(view: ViewName, pose: Pose) {
+  private rig(view: ViewName, pose: Pose, aspect: number) {
     const V = RIG.violin;
     const vw = (x: number, y: number, z: number) => V3(x, y, z).applyMatrix4(V);
     const vdir = (x: number, y: number, z: number) => V3(x, y, z).applyQuaternion(RIG.violinRot);
-    const z = this.zoom[view];
+    // Tall, narrow panes (phones, stacked split view) step back so the subject still fits across.
+    const fit = Math.pow(Math.max(1, 1.45 / Math.max(0.2, aspect)), 0.75);
+    const z = this.zoom[view] * (view === 'eye' ? 1 : fit);
     switch (view) {
       case 'fingerboard': {
         const x = Math.min(0.2, this.handX + 0.04);
@@ -305,8 +308,9 @@ export class Stage {
       }
       case 'full':
       default: {
-        const target = V3(0.04, 1.33, 0.18);
-        const pos = target.clone().add(V3(-0.66, 0.24, 1.22).multiplyScalar(z));
+        // The whole player, head to knees, with room above for the bow.
+        const target = V3(0.06, 1.3, 0.16);
+        const pos = target.clone().add(V3(-0.74, 0.22, 1.42).multiplyScalar(z));
         return { pos, target, up: V3(0, 1, 0), fov: 38 };
       }
     }
@@ -319,6 +323,9 @@ export class Stage {
       const cam = pane.view === 'free' ? this.freeCam : pane.cam;
       // Cut-away: the head would block the bow close-up and sits on the eye camera.
       this.player.head.visible = pane.view !== 'bow' && pane.view !== 'eye';
+      // String names help on the fingerboard; elsewhere they only clutter the bow.
+      const names = this.overlays.names && (pane.view === 'fingerboard' || pane.view === 'free');
+      for (const sp of this.nameSprites) sp.visible = names;
       cam.aspect = r.w / Math.max(1, r.h);
       cam.updateProjectionMatrix();
       this.renderer.setViewport(r.x, h - r.y - r.h, r.w, r.h);

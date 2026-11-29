@@ -23,23 +23,33 @@ function hiDpi(c: HTMLCanvasElement, w: number, h: number) {
 }
 
 export class Hud {
+  /** The two panels; main.ts puts them in the side panel (wide screens) or over the stage. */
+  readonly mapEl: HTMLElement;
+  readonly meterEl: HTMLElement;
   private map: HTMLCanvasElement;
   private meter: HTMLCanvasElement;
   private caption: HTMLElement;
   private lastKey = '';
   showMap = true;
   showMeter = true;
+  /** Bow meter width in CSS pixels (wider in the side panel). */
+  meterWidth = 210;
 
-  constructor(private root: HTMLElement) {
-    root.innerHTML = `<div class="hud-map"><div class="hud-cap"></div><canvas aria-label="Fingering map"></canvas></div><div class="hud-meter"><canvas aria-label="Bow meter"></canvas></div>`;
-    this.map = root.querySelector('.hud-map canvas')!;
-    this.meter = root.querySelector('.hud-meter canvas')!;
-    this.caption = root.querySelector('.hud-cap')!;
+  constructor() {
+    this.mapEl = document.createElement('div');
+    this.mapEl.className = 'hud-map';
+    this.mapEl.innerHTML = `<div class="hud-cap"></div><canvas aria-label="Fingering map"></canvas>`;
+    this.meterEl = document.createElement('div');
+    this.meterEl.className = 'hud-meter';
+    this.meterEl.innerHTML = `<canvas aria-label="Bow meter"></canvas>`;
+    this.map = this.mapEl.querySelector('canvas')!;
+    this.meter = this.meterEl.querySelector('canvas')!;
+    this.caption = this.mapEl.querySelector('.hud-cap')!;
   }
 
   update(p: Pose) {
-    (this.root.querySelector('.hud-map') as HTMLElement).hidden = !this.showMap;
-    (this.root.querySelector('.hud-meter') as HTMLElement).hidden = !this.showMeter;
+    this.mapEl.hidden = !this.showMap;
+    this.meterEl.hidden = !this.showMeter;
     if (this.showMap) {
       const key = `${p.current?.id}|${p.next?.id}|${p.current?.fingers}|${p.current?.strings}`;
       if (key !== this.lastKey) { this.lastKey = key; this.drawMap(p.current, p.next); }
@@ -56,7 +66,7 @@ export class Hud {
     const yOf = (d: number) => top + (d / MAX_D) * (bottom - top);
     const xOf = (s: number, y: number) => {
       const spread = 13 + 6 * ((y - top) / (bottom - top));
-      return left + 52 + (s - 1.5) * spread;
+      return left + 58 + (s - 1.5) * spread;
     };
     g.clearRect(0, 0, W, H);
     // Fingerboard: tapered ebony.
@@ -128,7 +138,7 @@ export class Hud {
   }
 
   private drawMeter(p: Pose) {
-    const W = 210, H = 62;
+    const W = this.meterWidth, H = 62;
     const g = hiDpi(this.meter, W, H);
     g.clearRect(0, 0, W, H);
     const x0 = 34, x1 = W - 30, y = 20;

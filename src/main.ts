@@ -63,7 +63,19 @@ const engines = new Engines();
 const audio = new AudioEngine();
 const stage = new Stage($('stage'));
 const scoreView = new ScoreView($('osmd'));
-const hud = new Hud($('hud'));
+const hud = new Hud();
+// Wide screens: the fingering map and bow meter sit in the side panel, so nothing covers the
+// 3D view. Narrow screens: they float, compact, at the top left of the stage.
+const narrow = window.matchMedia('(max-width: 900px)');
+function placeHud() {
+  const inPanel = !narrow.matches;
+  hud.meterWidth = inPanel ? 266 : 210;
+  (inPanel ? $('mapSlot') : $('hud')).appendChild(hud.mapEl);
+  (inPanel ? $('meterSlot') : $('hud')).appendChild(hud.meterEl);
+  hud.invalidate();
+}
+placeHud();
+narrow.addEventListener('change', placeHud);
 let xml = '';
 let partId: string | undefined;
 let score: Score | null = null;
@@ -369,7 +381,11 @@ function syncViewUi() {
   $('split').setAttribute('aria-pressed', String(views.length === 2));
   const labels = $('paneLabels');
   if (views.length < 2) { labels.innerHTML = ''; return; }
-  labels.innerHTML = stage.paneRects.map((r, i) => `<div class="pane-label" style="left:${r.x + r.w / 2}px;top:${r.y}px"><select data-pane="${i}" aria-label="View for pane ${i + 1}">${VIEWS.map((v) => `<option value="${v.name}"${v.name === r.view ? ' selected' : ''}>${v.label}</option>`).join('')}</select></div>`).join('');
+  // Side by side: each menu at the top of its pane. Stacked: both menus meet at the divider,
+  // away from the overlays in the corners.
+  const rects = stage.paneRects;
+  const stacked = rects.length === 2 && rects[1].y > 0;
+  labels.innerHTML = rects.map((r, i) => `<div class="pane-label" style="left:${r.x + r.w / 2}px;top:${stacked && i === 0 ? r.y + r.h - 46 : r.y}px"><select data-pane="${i}" aria-label="View for pane ${i + 1}">${VIEWS.map((v) => `<option value="${v.name}"${v.name === r.view ? ' selected' : ''}>${v.label}</option>`).join('')}</select></div>`).join('');
   labels.querySelectorAll<HTMLSelectElement>('select').forEach((s) => { s.onchange = () => { stage.setView(Number(s.dataset.pane), s.value as ViewName); syncViewUi(); }; });
 }
 new ResizeObserver(() => syncViewUi()).observe($('stage'));
@@ -386,13 +402,16 @@ async function onNoteChange(n: NoteEvent | null) {
   if (!n || !tl) { card.innerHTML = ''; return; }
   const d = describe(n);
   const stroke = n.stroke ? tl.strokes.find((s) => s.id === n.stroke) : null;
-  card.innerHTML = `<div class="big">${d.names}</div><div class="row">${d.fingers}</div><div class="row">Position <b>${n.unsolved ? '–' : n.positionLabel}</b> · ${n.pizz ? '<b>pizz.</b>' : stroke ? `<b>${stroke.dir}-bow</b>` : ''}</div><div class="row">Bar ${n.measureNumber}</div>`;
-  $('noteTitle').innerHTML = `${d.names}<small>Bar ${n.measureNumber} · ${d.fingers}${n.fingerSource === 'user' ? ' · your choice' : n.fingerSource === 'score' ? ' · from the score' : ''}</small>`;
+  const bowText = n.pizz ? '<b>pizz.</b>' : stroke ? `<b class="bow-${stroke.dir}">${stroke.dir === 'down' ? '<span class="sym">⊓</span> down-bow' : '<span class="sym">V</span> up-bow'}</b>` : '';
+  card.innerHTML = `<div class="big">${d.names}</div><div class="row">${d.fingers}</div><div class="row">Position <b>${n.unsolved ? '–' : n.positionLabel}</b> · ${bowText}</div><div class="row">Bar ${n.measureNumber}</div>`;
+  const source = n.fingerSource === 'user' ? ' · your choice' : n.fingerSource === 'score' ? ' · from the score' : '';
+  $('noteTitle').innerHTML = `<div class="nt-name">${d.names}</div><div class="nt-row">${d.fingers}</div>`
+    + `<div class="nt-row">Position <b>${n.unsolved ? '–' : n.positionLabel}</b></div>${bowText ? `<div class="nt-row">${bowText}</div>` : ''}`
+    + `<div class="nt-row muted">Bar ${n.measureNumber}${source}</div>`;
   const ov = overrides[n.baseId] ?? {};
   $<HTMLSelectElement>('inString').value = ov.string !== undefined ? String(ov.string) : '';
   $<HTMLSelectElement>('inFinger').value = ov.finger !== undefined ? String(ov.finger) : '';
   $<HTMLSelectElement>('inBow').value = ov.dir ?? '';
-  $('inPos').textContent = n.unsolved ? '–' : n.positionLabel;
   const alts = $('alts');
   alts.innerHTML = '';
   if (!audio.playing && score && n.pitches.length === 1) {
