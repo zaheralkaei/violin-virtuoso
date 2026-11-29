@@ -90,8 +90,9 @@ function handState(note: NoteEvent | null): HandState {
     ? note.pitches[top] - OPEN_PITCH[s] - FINGER_OFFSETS[f - 1]
     : anchorForPosition(pos);
   const x1 = stopDistance(anchor);
-  // Knuckles about 1.65 cm apart along the neck, the little finger's a little further out.
-  const knuckles = [0, 1, 2, 3].map((k) => v(x1 - 0.031 + k * 0.0165, 0.025 + 0.0035 * k, 0.003 - 0.002 * k));
+  // Knuckles about 1.65 cm apart along the neck, beside the E-string edge of the fingerboard.
+  // The hand leans so the little finger's knuckle is higher, nearer the strings.
+  const knuckles = [0, 1, 2, 3].map((k) => v(x1 - 0.031 + k * 0.0165, 0.029 + 0.002 * k, -0.004 + 0.003 * k));
   const tips: Vector3[] = [];
   const pressed: boolean[] = [];
   for (let k = 1; k <= 4; k++) {
@@ -105,7 +106,7 @@ function handState(note: NoteEvent | null): HandState {
       pressed.push(true);
     } else {
       const hover = stringPoint(stringAngle(Math.min(3, s + (k > 2 ? 0.3 : 0))), stopDistance(anchor + FINGER_OFFSETS[k - 1]));
-      hover.z += 0.011 + 0.003 * k;
+      hover.z += 0.008 + 0.002 * k; // curved, close over the string, ready to drop
       hover.y += 0.004;
       tips.push(hover);
       pressed.push(false);
@@ -136,34 +137,42 @@ function blendHands(a: HandState, b: HandState, w: number, wf: number): HandStat
   };
 }
 
-/** FABRIK for a finger chain in the violin frame, bending up and away from the fingerboard. */
-function fingerChain(base: Vector3, tip: Vector3, lens: number[]): Vector3[] {
+/** A finger reaching from its knuckle to a tip point, curling the way real fingers do: the
+ *  middle and end joints bend together (the end joint about three quarters as much as the
+ *  middle one), the knuckle joint takes up the rest. The finger bows out towards `pole`
+ *  (the back of the hand). Returns knuckle, middle joint, end joint and tip. */
+export function curlChain(base: Vector3, tip: Vector3, lens: number[], pole: Vector3): Vector3[] {
   const total = lens.reduce((a, b) => a + b, 0);
-  const dir = tip.clone().sub(base);
-  const dist = dir.length();
-  const target = dist > total * 0.995 ? base.clone().add(dir.multiplyScalar((total * 0.995) / dist)) : tip.clone();
-  const pole = v(0.15, 0.35, 1).normalize();
-  const pts = [base.clone()];
-  let acc = 0;
-  for (const l of lens) {
-    acc += l;
-    const f = acc / total;
-    pts.push(base.clone().lerp(target, f).addScaledVector(pole, Math.sin(Math.PI * f) * total * 0.45));
+  const d = tip.clone().sub(base);
+  const dist = Math.max(1e-6, d.length());
+  const a = d.divideScalar(dist);
+  const b = pole.clone().addScaledVector(a, -pole.dot(a));
+  if (b.lengthSq() < 1e-8) b.set(0, 0, 1).addScaledVector(a, -a.z);
+  b.normalize();
+  const reach = Math.min(total * 0.998, Math.max(total * 0.3, dist));
+  // Finger shape in its own plane for a curl p: first bone along +x, bending towards -y.
+  const shape = (p: number) => {
+    const pts: [number, number][] = [[0, 0]];
+    let x = 0, y = 0, ang = 0;
+    const bends = [0, p, 0.75 * p];
+    lens.forEach((l, i) => { ang -= bends[i]; x += l * Math.cos(ang); y += l * Math.sin(ang); pts.push([x, y]); });
+    return pts;
+  };
+  let lo = 0, hi = 2.1;
+  for (let it = 0; it < 28; it++) {
+    const mid = (lo + hi) / 2;
+    const e = shape(mid)[lens.length];
+    if (Math.hypot(e[0], e[1]) > reach) lo = mid; else hi = mid;
   }
-  for (let it = 0; it < 10; it++) {
-    pts[pts.length - 1].copy(target);
-    for (let i = pts.length - 2; i >= 0; i--) {
-      const d = pts[i].clone().sub(pts[i + 1]).normalize();
-      pts[i] = pts[i + 1].clone().addScaledVector(d, lens[i]);
-    }
-    pts[0].copy(base);
-    for (let i = 1; i < pts.length; i++) {
-      const d = pts[i].clone().sub(pts[i - 1]).normalize();
-      pts[i] = pts[i - 1].clone().addScaledVector(d, lens[i - 1]);
-    }
-  }
-  return pts;
+  const pts = shape((lo + hi) / 2);
+  const e = pts[lens.length];
+  const rot = -Math.atan2(e[1], e[0]); // turn the shape so the tip lies along a
+  const c = Math.cos(rot), sn = Math.sin(rot);
+  return pts.map(([x, y]) => base.clone().addScaledVector(a, x * c - y * sn).addScaledVector(b, x * sn + y * c));
 }
+
+/** The back of the left hand faces up and out over the fingerboard (violin frame). */
+export const LEFT_POLE = v(0.12, 0.55, 1).normalize();
 
 /** Analytic two-bone IK. Returns the elbow, and clamps the wrist to reach. */
 export function twoBone(shoulder: Vector3, target: Vector3, a: number, b: number, pole: Vector3): ArmPose {
@@ -236,7 +245,7 @@ export class PoseSolver {
 
     const V = RIG.violin;
     const toW = (p: Vector3) => p.clone().applyMatrix4(V);
-    const fingersV = H.knuckles.map((k, i) => fingerChain(k, H.tips[i], FINGER_SEGMENTS[i]));
+    const fingersV = H.knuckles.map((k, i) => curlChain(k, H.tips[i], FINGER_SEGMENTS[i], LEFT_POLE));
     const thumbBase = lerpV(H.wrist, H.palm, 0.55).add(v(0.012, -0.012, 0.004));
     const thumbMid = lerpV(thumbBase, H.thumb, 0.5).add(v(0.006, -0.004, -0.006));
     const left: HandPose = {

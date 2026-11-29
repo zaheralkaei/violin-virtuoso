@@ -9,7 +9,7 @@ import {
   archAt, stringAngle, stringPoint, topZ,
 } from '../pose/geometry';
 import type { ArmPose, HandPose } from '../pose/solve';
-import { RIG } from '../pose/solve';
+import { RIG, curlChain, FINGER_SEGMENTS, LEFT_POLE, THUMB_SEGMENTS } from '../pose/solve';
 import { flamedMaple, spruceTop, straightGrain } from './textures';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -44,10 +44,12 @@ export const MATS = {
   bone: std({ color: 0xf3ead6, roughness: 0.5 }),
   rest: std({ color: 0x2b2d31, roughness: 0.6 }),
   restPad: std({ color: 0x3a3d43, roughness: 0.95 }),
-  skin: std({ color: 0xe2b495, roughness: 0.62 }),
-  skinShade: std({ color: 0xd19f80, roughness: 0.66 }),
-  lips: std({ color: 0xb8706a, roughness: 0.6 }),
-  nail: std({ color: 0xf0cfc2, roughness: 0.35 }),
+  // Skin: a warm tone with a soft reddish sheen at grazing angles (light scattered under
+  // the skin), so hands read as hands rather than as pale plastic under the studio lights.
+  skin: new THREE.MeshPhysicalMaterial({ color: 0xcf9676, roughness: 0.52, sheen: 0.6, sheenColor: new THREE.Color(0xff8a66), sheenRoughness: 0.55 }),
+  skinShade: new THREE.MeshPhysicalMaterial({ color: 0xbd8364, roughness: 0.58, sheen: 0.4, sheenColor: new THREE.Color(0xff8a66), sheenRoughness: 0.6 }),
+  lips: std({ color: 0xa65f58, roughness: 0.55 }),
+  nail: new THREE.MeshPhysicalMaterial({ color: 0xe8b5a4, roughness: 0.25, clearcoat: 0.6, clearcoatRoughness: 0.3 }),
   eyeWhite: std({ color: 0xf3f1ec, roughness: 0.3 }),
   iris: std({ color: 0x3b2a1e, roughness: 0.3 }),
   hairMat: std({ color: 0x2b1d15, roughness: 0.75 }),
@@ -496,37 +498,49 @@ export function buildBow() {
 }
 
 // ---------------- Player ----------------
-interface HandParts { palm: THREE.Mesh; fingers: Limb[][]; knuckles: THREE.Mesh[]; nails: THREE.Mesh[]; rings: THREE.Mesh[]; thumb: Limb[]; thumbNail: THREE.Mesh; wrist: Limb }
+interface HandParts { palm: THREE.Mesh; fingers: Limb[][]; knuckles: THREE.Mesh[]; nails: THREE.Mesh[]; rings: THREE.Mesh[]; thumb: Limb[]; thumbNail: THREE.Mesh; wrist: Limb; thenar: THREE.Mesh }
 
-const FINGER_R = [0.0082, 0.0079, 0.0075, 0.0066];
+const FINGER_R = [0.0079, 0.0077, 0.0073, 0.0064];
 
 function makeHand(parent: THREE.Object3D): HandParts {
   const palm = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 4, 0.32), MATS.skin);
   palm.castShadow = true;
   parent.add(palm);
   const fingers = FINGER_R.map((r) => [0, 1, 2].map((i) => {
-    const l = new Limb(r * (1 - 0.09 * i), MATS.skin, r * (0.91 - 0.09 * i), 14);
+    const l = new Limb(r * (1 - 0.1 * i), MATS.skin, r * (0.9 - 0.1 * i), 16);
     parent.add(l);
     return l;
   }));
-  const knuckles = FINGER_R.map((r) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r * 1.12, 14, 10), MATS.skin); parent.add(m); return m; });
-  const nails = FINGER_R.map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), MATS.nail); m.scale.set(0.0048, 0.0016, 0.0062); parent.add(m); return m; });
+  const knuckles = FINGER_R.map((r) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r * 1.15, 16, 12), MATS.skin); parent.add(m); return m; });
+  const nails = FINGER_R.map((r) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), MATS.nail); m.scale.set(r * 0.6, 0.0011, r * 0.78); parent.add(m); return m; });
   const rings = FINGER_R.map((_, i) => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.0071, 0.0016, 8, 20), MATS.fingerRing[i + 1]); parent.add(m); return m; });
   const thumb = [new Limb(0.0102, MATS.skin, 0.0092, 14), new Limb(0.0092, MATS.skin, 0.0082, 14)];
   thumb.forEach((t) => parent.add(t));
   const thumbNail = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), MATS.nail);
   thumbNail.scale.set(0.0055, 0.0017, 0.0068);
   parent.add(thumbNail);
-  const wrist = new Limb(0.0245, MATS.skin, 0.0262, 16);
+  const wrist = new Limb(0.0215, MATS.skin, 0.0235, 18);
+  // The ball of the thumb: fills the gap between the thumb and the palm.
+  const thenar = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), MATS.skin);
+  parent.add(thenar);
   parent.add(wrist);
-  return { palm, fingers, knuckles, nails, rings, thumb, thumbNail, wrist };
+  return { palm, fingers, knuckles, nails, rings, thumb, thumbNail, wrist, thenar };
+}
+
+/** Ball of the thumb: an ellipsoid from the thumb's base towards the middle of the palm. */
+function poseThenar(m: THREE.Mesh, thumbBase: THREE.Vector3, thumbMid: THREE.Vector3, palm: THREE.Vector3) {
+  const a = thumbBase.clone().lerp(palm, 0.35);
+  const dir = thumbMid.clone().sub(palm).normalize();
+  m.position.copy(a);
+  m.quaternion.setFromUnitVectors(V3(0, 0, 1), dir);
+  m.scale.set(0.017, 0.013, 0.03);
 }
 
 /** Puts a nail on the back of a fingertip. */
 function placeNail(nail: THREE.Mesh, tip: THREE.Vector3, prev: THREE.Vector3, dorsal: THREE.Vector3, r: number) {
   const dir = tip.clone().sub(prev).normalize();
   const up = dorsal.clone().sub(dir.clone().multiplyScalar(dorsal.dot(dir))).normalize();
-  nail.position.copy(tip).addScaledVector(dir, -0.0035).addScaledVector(up, r * 0.78);
+  nail.position.copy(tip).addScaledVector(dir, -0.004).addScaledVector(up, r * 0.93);
   const side = V3().crossVectors(up, dir).normalize();
   nail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, dir));
 }
@@ -554,14 +568,15 @@ export function buildPlayer() {
   // Legs: thigh from the hip joint to the knee, shin to the ankle, tapering, feet slightly out.
   for (const x of [-0.092, 0.092]) {
     const hip = V3(x, 0.885, 0), knee = V3(x * 1.06, 0.49, 0.012), ankle = V3(x * 1.1, 0.085, 0);
-    const thigh = new Limb(0.056, MATS.trousers, 0.078, 22); thigh.set(knee, hip); add(thigh);
-    const shin = new Limb(0.037, MATS.trousers, 0.054, 22); shin.set(ankle, knee); add(shin);
+    // Trousers: straight legs, a little looser than the leg inside them.
+    const thigh = new Limb(0.06, MATS.trousers, 0.08, 22); thigh.set(knee, hip); add(thigh);
+    const shin = new Limb(0.047, MATS.trousers, 0.058, 22); shin.set(ankle, knee); add(shin);
     const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.095, 0.075, 0.26, 4, 0.035), MATS.shoes);
     shoe.position.set(x * 1.12, 0.037, 0.055);
     shoe.rotation.y = x > 0 ? -0.12 : 0.12;
     add(shoe);
   }
-  const pelvisProf = [[0, 0.83], [0.07, 0.835], [0.15, 0.87], [0.172, 0.92], [0.166, 0.98], [0.152, 1.03], [0, 1.04]]
+  const pelvisProf = [[0, 0.83], [0.07, 0.835], [0.145, 0.87], [0.162, 0.92], [0.158, 0.98], [0.151, 1.03], [0, 1.04]]
     .map(([r, y]) => new THREE.Vector2(r, y));
   const pelvis = new THREE.Mesh(new THREE.LatheGeometry(pelvisProf, 40), MATS.trousers);
   pelvis.scale.set(1, 1, 0.66);
@@ -569,34 +584,54 @@ export function buildPlayer() {
   const belt = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.009, 8, 40), MATS.shoes);
   belt.rotation.x = Math.PI / 2; belt.scale.set(1, 0.66, 1); belt.position.y = 1.0;
   add(belt);
-  // Torso: waist, chest and shoulders from a lathe profile, flattened front to back.
-  const prof = [[0, 0], [0.152, 0], [0.158, 0.08], [0.168, 0.2], [0.184, 0.32], [0.19, 0.4], [0.178, 0.46], [0.13, 0.505], [0.06, 0.53], [0, 0.535]]
-    .map(([x, y]) => new THREE.Vector2(x, y));
-  const torso = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), MATS.shirt);
-  torso.scale.set(1, 1, 0.6);
-  torso.position.set(0, 0.92, 0);
+  // Torso: hips, a narrower waist, the chest widening to the armpits, then sloping in to
+  // the base of the neck; a lathe profile flattened front to back.
+  const TORSO_Y = 0.92, TORSO_DEPTH = 0.62;
+  const prof = [[0, 0], [0.15, 0], [0.152, 0.05], [0.143, 0.14], [0.148, 0.22], [0.162, 0.3], [0.17, 0.37], [0.166, 0.425],
+    [0.148, 0.47], [0.112, 0.502], [0.06, 0.523], [0, 0.53]];
+  const radiusAt = (y: number) => {
+    const h = y - TORSO_Y;
+    for (let i = 1; i < prof.length; i++) {
+      if (h <= prof[i][1]) { const f = (h - prof[i - 1][1]) / (prof[i][1] - prof[i - 1][1]); return prof[i - 1][0] + (prof[i][0] - prof[i - 1][0]) * f; }
+    }
+    return 0;
+  };
+  const torso = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x, y)), 48), MATS.shirt);
+  torso.scale.set(1, 1, TORSO_DEPTH);
+  torso.position.set(0, TORSO_Y, 0);
   add(torso);
-  const placket = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.4, 0.004), MATS.shirtDark);
-  placket.position.set(0, 1.2, 0.112);
+  // Shirt front: a placket following the chest, with buttons.
+  const placketPts: THREE.Vector3[] = [];
+  for (let y = 1.0; y <= 1.36; y += 0.02) placketPts.push(V3(0, y, radiusAt(y) * TORSO_DEPTH + 0.0012));
+  const placket = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(placketPts), 24, 0.009, 4, false), MATS.shirtDark);
   add(placket);
   for (let i = 0; i < 5; i++) {
+    const y = 1.04 + i * 0.075;
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.002, 10), MATS.collar);
     b.rotation.x = Math.PI / 2;
-    b.position.set(0, 1.05 + i * 0.075, 0.1155);
+    b.position.set(0, y, radiusAt(y) * TORSO_DEPTH + 0.0105);
     g.add(b);
+  }
+  // Sloping shoulders: from the base of the neck out to each shoulder joint.
+  for (const sj of [RIG.leftShoulder, RIG.rightShoulder]) {
+    const trap = new Limb(0.052, MATS.shirt, 0.056, 20);
+    trap.set(V3(Math.sign(sj.x) * 0.045, 1.43, -0.012), sj.clone().add(V3(-Math.sign(sj.x) * 0.01, 0.012, -0.004)));
+    add(trap);
   }
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.012, 10, 28, Math.PI * 1.6), MATS.collar);
   collar.rotation.set(Math.PI / 2, 0, Math.PI * 0.7);
   collar.position.set(0, 1.432, 0.006);
   add(collar);
   for (const s of [RIG.leftShoulder, RIG.rightShoulder]) {
-    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.062, 20, 14), MATS.shirt);
-    sh.position.copy(s);
+    // Deltoid: rounds the top of the arm over the joint.
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.058, 24, 16), MATS.shirt);
+    sh.scale.set(1.05, 1, 1.1);
+    sh.position.copy(s).add(V3(Math.sign(s.x) * 0.006, 0.004, 0));
     add(sh);
   }
 
   // Neck and head (placed so the jaw rests on the chin rest).
-  const neck = new Limb(0.043, MATS.skin, 0.04, 20);
+  const neck = new Limb(0.047, MATS.skin, 0.041, 24);
   const headPos = RIG.head;
   neck.set(V3(0, 1.4, -0.005), headPos.clone().add(V3(-0.012, -0.075, -0.018).applyQuaternion(RIG.headQuat)));
   add(neck);
@@ -618,14 +653,17 @@ export function buildPlayer() {
   cap.scale.set(0.95, 1.06, 1.05); cap.position.set(0, 0.01, -0.012); cap.rotation.x = -0.32;
   const back = new THREE.Mesh(new THREE.SphereGeometry(0.09, 28, 18), MATS.hairMat);
   back.scale.set(0.96, 0.95, 0.8); back.position.set(0, 0.0, -0.035);
-  const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 12), MATS.hairMat);
-  fringe.scale.set(1.5, 0.42, 0.6); fringe.position.set(0.02, 0.07, 0.06); fringe.rotation.z = -0.25;
+  const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.05, 24, 14), MATS.hairMat);
+  fringe.scale.set(1.35, 0.36, 0.5); fringe.position.set(0.015, 0.068, 0.052); fringe.rotation.set(0.35, 0, -0.22);
   head.add(cap, back, fringe);
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.0125, 0.034, 14), MATS.skinShade);
   nose.rotation.x = 1.35; nose.position.set(0, -0.008, 0.096);
-  const lips = new THREE.Mesh(new THREE.TorusGeometry(0.0125, 0.0035, 8, 20), MATS.lips);
-  lips.scale.set(1.2, 0.45, 0.6); lips.position.set(0, -0.046, 0.09);
-  head.add(nose, lips);
+  // Closed lips: a fuller lower lip under a thinner upper one.
+  const upperLip = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10), MATS.lips);
+  upperLip.scale.set(0.0155, 0.0036, 0.006); upperLip.position.set(0, -0.0425, 0.0885);
+  const lowerLip = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10), MATS.lips);
+  lowerLip.scale.set(0.0135, 0.0045, 0.0062); lowerLip.position.set(0, -0.0505, 0.086);
+  head.add(nose, upperLip, lowerLip);
   for (const x of [-0.031, 0.031]) {
     const white = new THREE.Mesh(new THREE.SphereGeometry(0.0102, 16, 12), MATS.eyeWhite);
     white.scale.set(1.15, 0.62, 0.5); white.position.set(x, 0.013, 0.081);
@@ -633,8 +671,9 @@ export function buildPlayer() {
     iris.position.set(x + 0.0015, 0.0105, 0.0855);
     const lid = new THREE.Mesh(new THREE.SphereGeometry(0.0112, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), MATS.skinShade);
     lid.scale.set(1.15, 0.62, 0.55); lid.position.set(x, 0.0135, 0.0805); lid.rotation.x = 0.5;
-    const brow = new THREE.Mesh(new RoundedBoxGeometry(0.026, 0.0045, 0.006, 2, 0.0018), MATS.hairMat);
-    brow.position.set(x, 0.034, 0.085); brow.rotation.z = x > 0 ? -0.12 : 0.12;
+    // Brow: a thin arch following the forehead.
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0022, 6, 16, Math.PI * 0.6), MATS.hairMat);
+    brow.position.set(x, 0.021, 0.084); brow.rotation.set(-0.2, 0, Math.PI * 0.2 + (x > 0 ? -0.08 : 0.08));
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10), MATS.skinShade);
     ear.scale.set(0.35, 1, 0.65); ear.position.set(x * 2.88, -0.004, -0.004);
     head.add(white, iris, lid, brow, ear);
@@ -649,7 +688,7 @@ export function buildPlayer() {
   [lUpper, lFore, rUpper, rFore, lCuff, rCuff].forEach((m) => g.add(m));
   const left = makeHand(g);
 
-  const dorsalLeft = V3(0.15, 0.35, 1).normalize().applyQuaternion(RIG.violinRot);
+  const dorsalLeft = LEFT_POLE.clone().applyQuaternion(RIG.violinRot);
   return {
     group: g,
     head,
@@ -681,38 +720,43 @@ export function buildPlayer() {
       });
       left.thumb[0].set(h.thumb[0], h.thumb[1]);
       left.thumb[1].set(h.thumb[1], h.thumb[2]);
+      poseThenar(left.thenar, h.thumb[0], h.thumb[1], h.palm);
       placeNail(left.thumbNail, h.thumb[2], h.thumb[1], dorsalLeft.clone().negate(), 0.0068);
     },
   };
 }
 
-/** Right hand, fixed to the bow frame: thumb bent under the stick at the frog, fingers
- *  draped over it, little finger curved on top. */
+/** Right hand, fixed to the bow frame (+X along the hair to the tip, +Y hair to stick,
+ *  -Z towards the player). A classic bow hold: the thumb bent, its tip under the stick
+ *  where the frog meets the leather; middle and ring fingers draped over the stick, their
+ *  tips on the far side of the frog; the index finger resting on the stick a little further
+ *  out, touching it between its first and middle joints; the little finger curved, its tip
+ *  standing on top of the stick. The hand leans towards the index finger. */
 export function buildBowHand() {
   const g = new THREE.Group();
   const h = makeHand(g);
   // Matches GRIP in pose/solve.ts: the wrist sits a palm's length behind the knuckles.
   const wrist = V3(-0.045, 0.085, -0.1);
-  // Fingers drape over the stick from the player's side; the little finger stands curved on top.
-  const fingers: THREE.Vector3[][] = [
-    [V3(0.01, 0.05, -0.03), V3(0.018, 0.034, 0.014), V3(0.021, 0.016, 0.019), V3(0.022, 0.006, 0.011)],
-    [V3(-0.006, 0.051, -0.029), V3(-0.004, 0.035, 0.015), V3(-0.003, 0.017, 0.02), V3(-0.002, 0.007, 0.012)],
-    [V3(-0.022, 0.05, -0.03), V3(-0.021, 0.035, 0.013), V3(-0.02, 0.018, 0.018), V3(-0.019, 0.009, 0.011)],
-    [V3(-0.037, 0.048, -0.033), V3(-0.04, 0.046, -0.01), V3(-0.04, 0.035, -0.001), V3(-0.039, 0.021, 0.0)],
-  ];
-  const knuckles = fingers.map((f) => f[0]);
-  posePalm(h.palm, wrist, knuckles, 0.025);
+  const knuckles = [V3(0.014, 0.05, -0.03), V3(-0.004, 0.054, -0.031), V3(-0.021, 0.053, -0.033), V3(-0.036, 0.049, -0.036)];
+  const tips = [V3(0.036, 0.004, 0.012), V3(0.0, 0.002, 0.011), V3(-0.019, 0.001, 0.0105), V3(-0.037, STICK_OFFSET + 0.012, -0.004)];
+  const poles = [V3(0.15, 0.75, 0.6), V3(0, 0.8, 0.6), V3(-0.05, 0.8, 0.55), V3(0, 1, -0.15)].map((p) => p.normalize());
+  posePalm(h.palm, wrist, knuckles, 0.026);
   h.wrist.set(wrist.clone().add(V3(-0.006, 0.01, -0.02)), wrist.clone().lerp(h.palm.position, 0.45));
-  fingers.forEach((pts, i) => {
+  knuckles.forEach((k, i) => {
+    const pts = curlChain(k, tips[i], FINGER_SEGMENTS[i], poles[i]);
     h.knuckles[i].position.copy(pts[0]);
-    for (let k = 0; k < 3; k++) h.fingers[i][k].set(pts[k], pts[k + 1]);
-    placeNail(h.nails[i], pts[3], pts[2], V3(0, 1, -0.4).normalize(), FINGER_R[i] * 0.72);
+    for (let j = 0; j < 3; j++) h.fingers[i][j].set(pts[j], pts[j + 1]);
+    placeNail(h.nails[i], pts[3], pts[2], poles[i], FINGER_R[i] * 0.72);
     h.rings[i].visible = false;
   });
-  const t0 = V3(-0.03, 0.055, -0.07), t1 = V3(-0.016, 0.022, -0.033), t2 = V3(-0.009, 0.004, -0.008);
-  h.thumb[0].set(t0, t1);
-  h.thumb[1].set(t1, t2);
-  placeNail(h.thumbNail, t2, t1, V3(0, -1, -0.3).normalize(), 0.0068);
+  // Thumb: from the base of the palm, bent outwards at its joint, tip under the stick.
+  const t0 = V3(-0.03, 0.052, -0.068);
+  const t2 = V3(-0.004, 0.003, -0.007);
+  const tp = curlChain(t0, t2, [THUMB_SEGMENTS[0], THUMB_SEGMENTS[1] * 0.92], V3(-0.4, -0.2, -1).normalize());
+  h.thumb[0].set(tp[0], tp[1]);
+  h.thumb[1].set(tp[1], tp[2]);
+  placeNail(h.thumbNail, tp[2], tp[1], V3(-0.3, -0.4, -1).normalize(), 0.0068);
+  poseThenar(h.thenar, tp[0], tp[1], h.palm.position);
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;
 }
