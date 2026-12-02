@@ -498,13 +498,96 @@ export function buildBow() {
 }
 
 // ---------------- Player ----------------
-interface HandParts { palm: THREE.Mesh; fingers: Limb[][]; knuckles: THREE.Mesh[]; nails: THREE.Mesh[]; rings: THREE.Mesh[]; thumb: Limb[]; thumbNail: THREE.Mesh; wrist: Limb; thenar: THREE.Mesh }
+interface HandParts { palm: PalmMesh; fingers: Limb[][]; knuckles: THREE.Mesh[]; nails: THREE.Mesh[]; rings: THREE.Mesh[]; thumb: Limb[]; thumbNail: THREE.Mesh; wrist: Limb }
+
+/** The palm, lofted each frame from an oval at the wrist to the actual row of knuckles.
+ *  Adult proportions: about 8 cm across the knuckles, 5.5 cm across the wrist, 10 cm long;
+ *  the back of the hand nearly flat, the palm side fuller, most of all at the ball of the
+ *  thumb (thenar) on the index side, a little at the heel of the hand on the other side. */
+class PalmMesh extends THREE.Mesh {
+  private static RINGS = 7;
+  private static SIDES = 28;
+  private mirrored: boolean | null = null;
+  constructor(material: THREE.Material) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((PalmMesh.RINGS * PalmMesh.SIDES + 1) * 3), 3));
+    super(g, material);
+    this.castShadow = true;
+    this.frustumCulled = false;
+  }
+  /** Triangles facing outwards; a right hand is the mirror image of a left one. */
+  private buildIndex(mirrored: boolean) {
+    const R = PalmMesh.RINGS, N = PalmMesh.SIDES;
+    const idx: number[] = [];
+    const tri = (a: number, b: number, c: number) => (mirrored ? idx.push(a, c, b) : idx.push(a, b, c));
+    for (let r = 0; r < R - 1; r++) {
+      for (let i = 0; i < N; i++) {
+        const a = r * N + i, b = r * N + ((i + 1) % N), c = a + N, d = b + N;
+        tri(a, b, c); tri(b, d, c);
+      }
+    }
+    for (let i = 0; i < N; i++) tri((R - 1) * N + i, (R - 1) * N + ((i + 1) % N), R * N);
+    this.geometry.setIndex(idx);
+    this.mirrored = mirrored;
+  }
+  /** Knuckles index to little finger; `dorsal` points roughly to the back of the hand. */
+  update(wrist: THREE.Vector3, knuckles: THREE.Vector3[], dorsal: THREE.Vector3) {
+    const R = PalmMesh.RINGS, N = PalmMesh.SIDES;
+    const kMid = knuckles[1].clone().lerp(knuckles[2], 0.5);
+    const fwd = kMid.clone().sub(wrist).normalize();
+    const across = knuckles[3].clone().sub(knuckles[0]);
+    let normal = V3().crossVectors(fwd, across).normalize();
+    if (normal.dot(dorsal) < 0) normal.negate();
+    const side = V3().crossVectors(normal, fwd).normalize();
+    if (side.dot(across) < 0) side.negate();
+    const mirrored = V3().crossVectors(side, normal).dot(fwd) < 0;
+    if (mirrored !== this.mirrored) this.buildIndex(mirrored);
+    // Points along the knuckle row for s in [-1 (index side), 1 (little-finger side)].
+    const row = (s: number) => {
+      const u = ((s + 1) / 2) * 3;
+      const i = Math.min(2, Math.floor(u));
+      const p = knuckles[i].clone().lerp(knuckles[i + 1], u - i);
+      return p.addScaledVector(side, s * 0.011).addScaledVector(normal, -0.003);
+    };
+    const pos = this.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const P = 2.25; // superellipse: a softly rounded section
+    for (let r = 0; r < R; r++) {
+      const t = r / (R - 1);
+      const halfW = 0.025; // at the wrist; the knuckle row sets the far end
+      const halfT = 0.0165 + (0.0115 - 0.0165) * t;
+      for (let i = 0; i < N; i++) {
+        const th = (i / N) * Math.PI * 2;
+        const c = Math.cos(th), sn = Math.sin(th);
+        const s = Math.sign(c) * Math.pow(Math.abs(c), 2 / P);
+        const d = Math.sign(sn) * Math.pow(Math.abs(sn), 2 / P);
+        const w = smoothstep(t);
+        const base = wrist.clone().addScaledVector(side, s * halfW).lerp(row(s), w);
+        let thick = halfT * d;
+        if (d < 0) {
+          // Palm side: the ball of the thumb (index side, nearer the wrist) and the heel.
+          const thenar = 0.0085 * Math.sin(Math.PI * Math.min(1, t * 1.25)) * Math.max(0, -s * 0.9 + 0.35);
+          const heel = 0.004 * Math.sin(Math.PI * t) * Math.max(0, s);
+          thick -= (thenar + heel) * -d;
+        } else {
+          thick *= 0.8; // the back of the hand is flatter
+        }
+        const q = base.addScaledVector(normal, thick);
+        pos.setXYZ(r * N + i, q.x, q.y, q.z);
+      }
+    }
+    const capC = row(0).addScaledVector(normal, 0.001);
+    pos.setXYZ(R * N, capC.x, capC.y, capC.z);
+    pos.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    this.geometry.computeBoundingSphere();
+  }
+}
+const smoothstep = (x: number) => x * x * (3 - 2 * x);
 
 const FINGER_R = [0.0079, 0.0077, 0.0073, 0.0064];
 
 function makeHand(parent: THREE.Object3D): HandParts {
-  const palm = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 4, 0.32), MATS.skin);
-  palm.castShadow = true;
+  const palm = new PalmMesh(MATS.skin);
   parent.add(palm);
   const fingers = FINGER_R.map((r) => [0, 1, 2].map((i) => {
     const l = new Limb(r * (1 - 0.1 * i), MATS.skin, r * (0.9 - 0.1 * i), 16);
@@ -519,21 +602,10 @@ function makeHand(parent: THREE.Object3D): HandParts {
   const thumbNail = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), MATS.nail);
   thumbNail.scale.set(0.0055, 0.0017, 0.0068);
   parent.add(thumbNail);
-  const wrist = new Limb(0.0215, MATS.skin, 0.0235, 18);
-  // The ball of the thumb: fills the gap between the thumb and the palm.
-  const thenar = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), MATS.skin);
-  parent.add(thenar);
+  // Wrist: an adult wrist is about 5.5 by 3.5 cm; drawn as a slim round joint inside the palm.
+  const wrist = new Limb(0.0155, MATS.skin, 0.0165, 18);
   parent.add(wrist);
-  return { palm, fingers, knuckles, nails, rings, thumb, thumbNail, wrist, thenar };
-}
-
-/** Ball of the thumb: an ellipsoid from the thumb's base towards the middle of the palm. */
-function poseThenar(m: THREE.Mesh, thumbBase: THREE.Vector3, thumbMid: THREE.Vector3, palm: THREE.Vector3) {
-  const a = thumbBase.clone().lerp(palm, 0.35);
-  const dir = thumbMid.clone().sub(palm).normalize();
-  m.position.copy(a);
-  m.quaternion.setFromUnitVectors(V3(0, 0, 1), dir);
-  m.scale.set(0.017, 0.013, 0.03);
+  return { palm, fingers, knuckles, nails, rings, thumb, thumbNail, wrist };
 }
 
 /** Puts a nail on the back of a fingertip. */
@@ -545,35 +617,23 @@ function placeNail(nail: THREE.Mesh, tip: THREE.Vector3, prev: THREE.Vector3, do
   nail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, dir));
 }
 
-function posePalm(palm: THREE.Mesh, wrist: THREE.Vector3, knuckles: THREE.Vector3[], thickness: number) {
-  const kMid = knuckles[1].clone().lerp(knuckles[2], 0.5);
-  const fwd = kMid.clone().sub(wrist);
-  const len = fwd.length();
-  fwd.normalize();
-  const side0 = knuckles[3].clone().sub(knuckles[0]);
-  const width = side0.length() + 0.02;
-  const normal = V3().crossVectors(fwd, side0).normalize();
-  const side = V3().crossVectors(normal, fwd).normalize();
-  palm.position.copy(wrist).addScaledVector(fwd, len * 0.55);
-  palm.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, normal, fwd));
-  palm.scale.set(width, thickness, len * 0.95);
-}
-
 export function buildPlayer() {
   const g = new THREE.Group();
   g.name = 'player';
   const add = <T extends THREE.Object3D>(m: T) => { m.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; }); g.add(m); return m; };
 
-  // Legs, shoes, hips.
-  // Legs: thigh from the hip joint to the knee, shin to the ankle, tapering, feet slightly out.
+  // Legs: thigh from the hip joint to the knee, shin to the ankle. A player's stance: feet
+  // about shoulder width apart, the left foot a little forward, toes turned slightly out,
+  // knees soft rather than locked.
   for (const x of [-0.092, 0.092]) {
-    const hip = V3(x, 0.885, 0), knee = V3(x * 1.06, 0.49, 0.012), ankle = V3(x * 1.1, 0.085, 0);
+    const fwd = x > 0 ? 0.07 : 0;
+    const hip = V3(x, 0.885, 0), knee = V3(x * 1.12, 0.49, 0.02 + fwd * 0.5), ankle = V3(x * 1.2, 0.085, fwd);
     // Trousers: straight legs, a little looser than the leg inside them.
     const thigh = new Limb(0.06, MATS.trousers, 0.08, 22); thigh.set(knee, hip); add(thigh);
     const shin = new Limb(0.047, MATS.trousers, 0.058, 22); shin.set(ankle, knee); add(shin);
     const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.095, 0.075, 0.26, 4, 0.035), MATS.shoes);
-    shoe.position.set(x * 1.12, 0.037, 0.055);
-    shoe.rotation.y = x > 0 ? -0.12 : 0.12;
+    shoe.position.set(x * 1.24, 0.037, 0.055 + fwd);
+    shoe.rotation.y = x > 0 ? 0.22 : -0.18;
     add(shoe);
   }
   const pelvisProf = [[0, 0.83], [0.07, 0.835], [0.145, 0.87], [0.162, 0.92], [0.158, 0.98], [0.151, 1.03], [0, 1.04]]
@@ -614,8 +674,8 @@ export function buildPlayer() {
   }
   // Sloping shoulders: from the base of the neck out to each shoulder joint.
   for (const sj of [RIG.leftShoulder, RIG.rightShoulder]) {
-    const trap = new Limb(0.052, MATS.shirt, 0.056, 20);
-    trap.set(V3(Math.sign(sj.x) * 0.045, 1.43, -0.012), sj.clone().add(V3(-Math.sign(sj.x) * 0.01, 0.012, -0.004)));
+    const trap = new Limb(0.042, MATS.shirt, 0.046, 20);
+    trap.set(V3(Math.sign(sj.x) * 0.05, 1.432, -0.012), sj.clone().add(V3(-Math.sign(sj.x) * 0.012, 0.01, -0.008)));
     add(trap);
   }
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.012, 10, 28, Math.PI * 1.6), MATS.collar);
@@ -624,16 +684,17 @@ export function buildPlayer() {
   add(collar);
   for (const s of [RIG.leftShoulder, RIG.rightShoulder]) {
     // Deltoid: rounds the top of the arm over the joint.
-    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.058, 24, 16), MATS.shirt);
-    sh.scale.set(1.05, 1, 1.1);
-    sh.position.copy(s).add(V3(Math.sign(s.x) * 0.006, 0.004, 0));
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.05, 24, 16), MATS.shirt);
+    sh.scale.set(1.04, 1, 1.12);
+    sh.position.copy(s).add(V3(Math.sign(s.x) * 0.005, 0.004, 0));
     add(sh);
   }
 
   // Neck and head (placed so the jaw rests on the chin rest).
-  const neck = new Limb(0.047, MATS.skin, 0.041, 24);
+  // Neck: about 10 cm across; it leans with the head towards the chin rest.
+  const neck = new Limb(0.05, MATS.skin, 0.045, 24);
   const headPos = RIG.head;
-  neck.set(V3(0, 1.4, -0.005), headPos.clone().add(V3(-0.012, -0.075, -0.018).applyQuaternion(RIG.headQuat)));
+  neck.set(V3(0.01, 1.41, 0.0), headPos.clone().add(V3(-0.008, -0.07, -0.022).applyQuaternion(RIG.headQuat)));
   add(neck);
   const head = new THREE.Group();
   head.position.copy(headPos);
@@ -681,8 +742,8 @@ export function buildPlayer() {
   add(head);
 
   // Arms: sleeves to the wrist with a white cuff; hands posed per frame.
-  const lUpper = new Limb(0.043, MATS.shirt, 0.037, 20), lFore = new Limb(0.036, MATS.shirt, 0.028, 20);
-  const rUpper = new Limb(0.043, MATS.shirt, 0.037, 20), rFore = new Limb(0.036, MATS.shirt, 0.028, 20);
+  const lUpper = new Limb(0.042, MATS.shirt, 0.034, 20), lFore = new Limb(0.035, MATS.shirt, 0.027, 20);
+  const rUpper = new Limb(0.042, MATS.shirt, 0.034, 20), rFore = new Limb(0.035, MATS.shirt, 0.027, 20);
   const lCuff = new Limb(0.0295, MATS.collar, 0.0285, 20), rCuff = new Limb(0.0295, MATS.collar, 0.0285, 20);
   for (const c of [lCuff, rCuff]) for (const cap of c.caps) cap.visible = false;
   [lUpper, lFore, rUpper, rFore, lCuff, rCuff].forEach((m) => g.add(m));
@@ -703,8 +764,8 @@ export function buildPlayer() {
       rCuff.set(r.elbow.clone().lerp(rightWrist, 0.86), r.elbow.clone().lerp(rightWrist, 0.95));
     },
     poseLeftHand(h: HandPose, pressedColour: boolean[]) {
-      left.wrist.set(h.wrist, h.palm);
-      posePalm(left.palm, h.wrist, h.knuckles, 0.024);
+      left.wrist.set(h.wrist.clone().lerp(h.palm, -0.35), h.wrist.clone().lerp(h.palm, 0.25));
+      left.palm.update(h.wrist, h.knuckles, dorsalLeft);
       h.fingers.forEach((ch, i) => {
         left.knuckles[i].position.copy(h.knuckles[i]);
         left.fingers[i][0].set(h.knuckles[i], ch[1]);
@@ -720,7 +781,6 @@ export function buildPlayer() {
       });
       left.thumb[0].set(h.thumb[0], h.thumb[1]);
       left.thumb[1].set(h.thumb[1], h.thumb[2]);
-      poseThenar(left.thenar, h.thumb[0], h.thumb[1], h.palm);
       placeNail(left.thumbNail, h.thumb[2], h.thumb[1], dorsalLeft.clone().negate(), 0.0068);
     },
   };
@@ -740,8 +800,9 @@ export function buildBowHand() {
   const knuckles = [V3(0.014, 0.05, -0.03), V3(-0.004, 0.054, -0.031), V3(-0.021, 0.053, -0.033), V3(-0.036, 0.049, -0.036)];
   const tips = [V3(0.036, 0.004, 0.012), V3(0.0, 0.002, 0.011), V3(-0.019, 0.001, 0.0105), V3(-0.037, STICK_OFFSET + 0.012, -0.004)];
   const poles = [V3(0.15, 0.75, 0.6), V3(0, 0.8, 0.6), V3(-0.05, 0.8, 0.55), V3(0, 1, -0.15)].map((p) => p.normalize());
-  posePalm(h.palm, wrist, knuckles, 0.026);
-  h.wrist.set(wrist.clone().add(V3(-0.006, 0.01, -0.02)), wrist.clone().lerp(h.palm.position, 0.45));
+  h.palm.update(wrist, knuckles, V3(0, 1, -0.3).normalize());
+  const palmMid = wrist.clone().lerp(knuckles[1].clone().lerp(knuckles[2], 0.5), 0.5);
+  h.wrist.set(wrist.clone().add(V3(-0.006, 0.01, -0.02)), wrist.clone().lerp(palmMid, 0.3));
   knuckles.forEach((k, i) => {
     const pts = curlChain(k, tips[i], FINGER_SEGMENTS[i], poles[i]);
     h.knuckles[i].position.copy(pts[0]);
@@ -756,7 +817,6 @@ export function buildBowHand() {
   h.thumb[0].set(tp[0], tp[1]);
   h.thumb[1].set(tp[1], tp[2]);
   placeNail(h.thumbNail, tp[2], tp[1], V3(-0.3, -0.4, -1).normalize(), 0.0068);
-  poseThenar(h.thenar, tp[0], tp[1], h.palm.position);
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;
 }

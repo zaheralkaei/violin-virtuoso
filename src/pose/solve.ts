@@ -13,26 +13,30 @@ const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 // ---- Player rig (world, metres). Y up; the player faces +Z; their left is +X. ----
-export const UPPER_ARM = 0.31;
-export const FOREARM = 0.27;
+export const UPPER_ARM = 0.322;
+export const FOREARM = 0.272;
 export const RIG = (() => {
-  const leftShoulder = v(0.165, 1.415, 0.0);
-  const rightShoulder = v(-0.175, 1.405, 0.0);
-  // Violin placement: the tail end rests under the chin at the left collarbone,
-  // the scroll points forward-left, the instrument is tilted with the E side lower.
-  const ex = v(-0.46, -0.07, -0.885).normalize(); // nut -> bridge
+  // Relaxed shoulders, level and down (not raised towards the ears).
+  // The left shoulder comes a little forward to carry the instrument.
+  const leftShoulder = v(0.165, 1.4, 0.03);
+  const rightShoulder = v(-0.175, 1.395, -0.005);
+  // Violin placement, as teachers describe it and photos of players show: the tail end rests
+  // on the left collarbone under the jaw, the scroll points out to the left, about 45 degrees
+  // from straight ahead and roughly level, and the instrument is tilted with the E side lower.
+  const SPREAD = (47 * Math.PI) / 180; // angle of the strings from straight ahead, to the left
+  const ex = v(-Math.sin(SPREAD), -0.06, -Math.cos(SPREAD)).normalize(); // nut -> bridge
   const tilt = (26 * Math.PI) / 180;
-  const right = v(-0.885, 0, 0.46).normalize(); // the player's right, seen along the strings
+  const right = v(-Math.cos(SPREAD), 0, Math.sin(SPREAD)).normalize(); // the player's right, seen along the strings
   const ey0 = right.clone().multiplyScalar(Math.cos(tilt)).add(v(0, -Math.sin(tilt), 0)); // E side lower
   const ez = v().crossVectors(ex, ey0).normalize();
   const ey = v().crossVectors(ez, ex).normalize();
   const violin = new Matrix4().makeBasis(ex, ey, ez);
   const tail = v(0.5, 0, -0.035); // violin-frame point under the chin
-  const tailWorld = v(0.085, 1.455, 0.075);
+  const tailWorld = v(0.035, 1.45, 0.075); // end button towards the middle of the throat
   const origin = tailWorld.clone().sub(tail.clone().applyMatrix4(new Matrix4().makeBasis(ex, ey, ez)));
   violin.setPosition(origin);
   // Head: turned left, looking down the strings, tilted so the jaw rests on the chin rest.
-  const headQuat = new Quaternion().setFromEuler(new Euler(0.34, 0.5, -0.2, 'YXZ'));
+  const headQuat = new Quaternion().setFromEuler(new Euler(0.32, 0.66, -0.16, 'YXZ'));
   const chinWorld = CHINREST_TOP.clone().applyMatrix4(violin).add(v(0, 0.006, 0));
   const head = chinWorld.clone().sub(v(0.018, -0.108, 0.046).applyQuaternion(headQuat));
   const eye = head.clone().add(v(0, 0.022, 0.08).applyQuaternion(headQuat));
@@ -253,7 +257,9 @@ export class PoseSolver {
       fingers: fingersV.map((ch) => ch.map(toW)), thumb: [toW(thumbBase), toW(thumbMid), toW(H.thumb)], pressed: H.pressed,
     };
     const gLeft = (3 - H.refString) / 3; // 1 on the G string
-    const leftPole = v(0.25, 0.25 + 0.55 * gLeft, -1).normalize().applyQuaternion(RIG.violinRot);
+    // The left elbow hangs under the violin, towards the middle of the body, and swings
+    // further to the right (under the instrument) for the lower strings.
+    const leftPole = v(-0.2 - 0.35 * gLeft, -1, 0.12).normalize();
     const leftArm = twoBone(RIG.leftShoulder, left.wrist, UPPER_ARM, FOREARM, leftPole);
 
     // ---- Bow ----
@@ -268,8 +274,15 @@ export class PoseSolver {
     const bowMatrix = V.clone().multiply(bowLocal);
     const grip = GRIP.clone().applyMatrix4(bowMatrix);
     const gRight = Math.max(0, Math.min(1, (-phi / (1.5 * 0.25) + 1) / 2)); // 1 on G
-    const rightPole = v(-1, -1.1 + 0.9 * gRight, -0.35).normalize();
-    const rightArm = twoBone(RIG.rightShoulder, grip, UPPER_ARM, FOREARM, rightPole);
+    // The right elbow stays low and near the body on the E string and rises, moving out, as
+    // the bow levels change towards the G string (the arm follows the string plane).
+    const rightPole = v(-0.8 - 0.3 * gRight, -1.6 + 0.8 * gRight, -0.25).normalize();
+    // Towards the tip the shoulder follows the arm forward a little instead of overreaching.
+    const reach = grip.distanceTo(RIG.rightShoulder), full = (UPPER_ARM + FOREARM) * 0.97;
+    const rShoulder = reach > full
+      ? RIG.rightShoulder.clone().addScaledVector(grip.clone().sub(RIG.rightShoulder).normalize(), Math.min(0.07, reach - full))
+      : RIG.rightShoulder;
+    const rightArm = twoBone(rShoulder, grip, UPPER_ARM, FOREARM, rightPole);
 
     // ---- Overlays ----
     const labels: { text: string; at: Vector3 }[] = [];
