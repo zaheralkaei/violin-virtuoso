@@ -498,7 +498,7 @@ export function buildBow() {
 }
 
 // ---------------- Player ----------------
-interface HandParts { palm: PalmMesh; fingers: Limb[][]; knuckles: THREE.Mesh[]; nails: THREE.Mesh[]; rings: THREE.Mesh[]; thumb: Limb[]; thumbNail: THREE.Mesh; wrist: Limb }
+interface HandParts { palm: PalmMesh; fingers: Limb[][]; knuckles: THREE.Mesh[]; nails: THREE.Mesh[]; rings: THREE.Mesh[]; thumb: Limb[]; thumbMeta: Limb; thumbNail: THREE.Mesh; wrist: Limb }
 
 /** The palm, lofted each frame from an oval at the wrist to the actual row of knuckles.
  *  Adult proportions: about 8 cm across the knuckles, 5.5 cm across the wrist, 10 cm long;
@@ -599,13 +599,16 @@ function makeHand(parent: THREE.Object3D): HandParts {
   const rings = FINGER_R.map((_, i) => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.0071, 0.0016, 8, 20), MATS.fingerRing[i + 1]); parent.add(m); return m; });
   const thumb = [new Limb(0.0102, MATS.skin, 0.0092, 14), new Limb(0.0092, MATS.skin, 0.0082, 14)];
   thumb.forEach((t) => parent.add(t));
+  // The ball of the thumb around its metacarpal, from inside the palm to the base joint.
+  const thumbMeta = new Limb(0.0158, MATS.skin, 0.0108, 16);
+  parent.add(thumbMeta);
   const thumbNail = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), MATS.nail);
   thumbNail.scale.set(0.0055, 0.0017, 0.0068);
   parent.add(thumbNail);
   // Wrist: an adult wrist is about 5.5 by 3.5 cm; drawn as a slim round joint inside the palm.
   const wrist = new Limb(0.0155, MATS.skin, 0.0165, 18);
   parent.add(wrist);
-  return { palm, fingers, knuckles, nails, rings, thumb, thumbNail, wrist };
+  return { palm, fingers, knuckles, nails, rings, thumb, thumbMeta, thumbNail, wrist };
 }
 
 /** Puts a nail on the back of a fingertip. */
@@ -750,6 +753,8 @@ export function buildPlayer() {
   const left = makeHand(g);
 
   const dorsalLeft = LEFT_POLE.clone().applyQuaternion(RIG.violinRot);
+  // The thumbnail faces away from the neck, towards the scroll and the G side.
+  const thumbBack = V3(-0.5, -1, 0).normalize().applyQuaternion(RIG.violinRot);
   return {
     group: g,
     head,
@@ -779,9 +784,10 @@ export function buildPlayer() {
           ring.quaternion.setFromUnitVectors(V3(0, 0, 1), ch[3].clone().sub(ch[2]).normalize());
         }
       });
-      left.thumb[0].set(h.thumb[0], h.thumb[1]);
-      left.thumb[1].set(h.thumb[1], h.thumb[2]);
-      placeNail(left.thumbNail, h.thumb[2], h.thumb[1], dorsalLeft.clone().negate(), 0.0068);
+      left.thumbMeta.set(h.thumb[0], h.thumb[1]);
+      left.thumb[0].set(h.thumb[1], h.thumb[2]);
+      left.thumb[1].set(h.thumb[2], h.thumb[3]);
+      placeNail(left.thumbNail, h.thumb[3], h.thumb[2], thumbBack, 0.0068);
     },
   };
 }
@@ -816,6 +822,7 @@ export function buildBowHand() {
   const tp = curlChain(t0, t2, [THUMB_SEGMENTS[0], THUMB_SEGMENTS[1] * 0.92], V3(-0.4, -0.2, -1).normalize());
   h.thumb[0].set(tp[0], tp[1]);
   h.thumb[1].set(tp[1], tp[2]);
+  h.thumbMeta.visible = false; // inside the ball of the thumb in this grip
   placeNail(h.thumbNail, tp[2], tp[1], V3(-0.3, -0.4, -1).normalize(), 0.0068);
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return g;

@@ -57,7 +57,9 @@ export const PALM_LENGTH = 0.088;
 export const GRIP = v(-0.045, 0.085, -0.1);
 
 export interface HandPose {
-  wrist: Vector3; palm: Vector3; knuckles: Vector3[]; fingers: Vector3[][]; thumb: Vector3[]; pressed: boolean[];
+  wrist: Vector3; palm: Vector3; knuckles: Vector3[]; fingers: Vector3[][];
+  /** Root inside the ball of the thumb, base joint, middle joint, tip. */
+  thumb: Vector3[]; pressed: boolean[];
 }
 export interface ArmPose { shoulder: Vector3; elbow: Vector3; wrist: Vector3 }
 export interface Pose {
@@ -121,7 +123,9 @@ function handState(note: NoteEvent | null): HandState {
   // Wrist about 9 cm below the knuckles (palm length), kept straight under the neck.
   const wrist = v(x1 - 0.05, 0.036 + 0.004 * (3 - s), -0.084);
   const palm = v(x1 - 0.03, 0.034, -0.042);
-  const thumb = v(x1 - 0.006, -0.013, -0.016);
+  // Thumb tip on the G side of the neck, about level with the fingerboard, a little behind
+  // the first finger: the neck rests between the thumb and the base of the first finger.
+  const thumb = v(x1 - 0.008, -0.0195, -0.005);
   return { wrist, palm, knuckles, tips, pressed, thumb, handX: x1, refString: s };
 }
 
@@ -179,6 +183,12 @@ export function curlChain(base: Vector3, tip: Vector3, lens: number[], pole: Vec
 
 /** The back of the left hand faces up and out over the fingerboard (violin frame). */
 export const LEFT_POLE = v(0.12, 0.55, 1).normalize();
+/** The fingers arch up and over the fingerboard (the middle joints above the strings), not
+ *  straight up beside it and then hooked down. */
+const LEFT_CURL_POLE = v(0.15, -0.15, 1).normalize();
+/** Left thumb: metacarpal, first and end bone; it curves round under the neck. */
+const THUMB_BONES = [0.045, THUMB_SEGMENTS[0], THUMB_SEGMENTS[1]];
+const THUMB_POLE = v(0.2, -0.3, -1).normalize();
 
 /** Analytic two-bone IK. Returns the elbow, and clamps the wrist to reach. */
 export function twoBone(shoulder: Vector3, target: Vector3, a: number, b: number, pole: Vector3): ArmPose {
@@ -251,7 +261,7 @@ export class PoseSolver {
 
     const V = RIG.violin;
     const toW = (p: Vector3) => p.clone().applyMatrix4(V);
-    const fingersV = H.knuckles.map((k, i) => curlChain(k, H.tips[i], FINGER_SEGMENTS[i], LEFT_POLE));
+    const fingersV = H.knuckles.map((k, i) => curlChain(k, H.tips[i], FINGER_SEGMENTS[i], LEFT_CURL_POLE));
     const gLeft = (3 - H.refString) / 3; // 1 on the G string
     // The left elbow hangs under the violin, towards the middle of the body, and swings
     // further to the right (under the instrument) for the lower strings.
@@ -269,11 +279,14 @@ export class PoseSolver {
     const Vinv = V.clone().invert();
     const wristV = wristW.clone().applyMatrix4(Vinv);
     const palmV = lerpV(wristV, knuckleMid.clone().applyMatrix4(Vinv), 0.45);
-    const thumbBase = lerpV(wristV, palmV, 0.55).add(v(0.012, -0.012, 0.004));
-    const thumbMid = lerpV(thumbBase, H.thumb, 0.5).add(v(0.006, -0.004, -0.006));
+    // Thumb: one smooth curve from the ball of the thumb (low on the index side of the palm),
+    // round under the neck and up its G side, the pad against the neck and the tip about
+    // level with the fingerboard. Metacarpal, first bone and end bone bend gently together.
+    const thumbRoot = lerpV(wristV, H.knuckles[0], 0.25).add(v(0, -0.012, 0));
+    const thumbChain = curlChain(thumbRoot, H.thumb, THUMB_BONES, THUMB_POLE);
     const left: HandPose = {
       wrist: leftArm.wrist, palm: toW(palmV), knuckles: H.knuckles.map(toW),
-      fingers: fingersV.map((ch) => ch.map(toW)), thumb: [toW(thumbBase), toW(thumbMid), toW(H.thumb)], pressed: H.pressed,
+      fingers: fingersV.map((ch) => ch.map(toW)), thumb: thumbChain.map(toW), pressed: H.pressed,
     };
 
     // ---- Bow ----
