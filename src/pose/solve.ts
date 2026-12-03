@@ -51,6 +51,8 @@ export const FINGER_SEGMENTS = [
   [0.036, 0.022, 0.019],
 ];
 export const THUMB_SEGMENTS = [0.035, 0.03];
+/** Wrist to the middle of the knuckle row. */
+export const PALM_LENGTH = 0.088;
 /** Right wrist in the bow frame: behind the frog, above the stick, on the player's side. */
 export const GRIP = v(-0.045, 0.085, -0.1);
 
@@ -250,17 +252,29 @@ export class PoseSolver {
     const V = RIG.violin;
     const toW = (p: Vector3) => p.clone().applyMatrix4(V);
     const fingersV = H.knuckles.map((k, i) => curlChain(k, H.tips[i], FINGER_SEGMENTS[i], LEFT_POLE));
-    const thumbBase = lerpV(H.wrist, H.palm, 0.55).add(v(0.012, -0.012, 0.004));
-    const thumbMid = lerpV(thumbBase, H.thumb, 0.5).add(v(0.006, -0.004, -0.006));
-    const left: HandPose = {
-      wrist: toW(H.wrist), palm: toW(H.palm), knuckles: H.knuckles.map(toW),
-      fingers: fingersV.map((ch) => ch.map(toW)), thumb: [toW(thumbBase), toW(thumbMid), toW(H.thumb)], pressed: H.pressed,
-    };
     const gLeft = (3 - H.refString) / 3; // 1 on the G string
     // The left elbow hangs under the violin, towards the middle of the body, and swings
     // further to the right (under the instrument) for the lower strings.
     const leftPole = v(-0.2 - 0.35 * gLeft, -1, 0.12).normalize();
-    const leftArm = twoBone(RIG.leftShoulder, left.wrist, UPPER_ARM, FOREARM, leftPole);
+    // Straight wrist, as teachers insist: the forearm, the wrist and the back of the hand
+    // form one line from the elbow to the knuckles. The wrist is placed on the line from the
+    // elbow to the knuckles, a palm's length below them (a few passes settle the elbow).
+    const knuckleMid = toW(H.knuckles.reduce((a, k) => a.add(k), v()).multiplyScalar(0.25));
+    let wristW = toW(H.wrist);
+    let leftArm = twoBone(RIG.leftShoulder, wristW, UPPER_ARM, FOREARM, leftPole);
+    for (let it = 0; it < 4; it++) {
+      wristW = knuckleMid.clone().addScaledVector(knuckleMid.clone().sub(leftArm.elbow).normalize(), -PALM_LENGTH);
+      leftArm = twoBone(RIG.leftShoulder, wristW, UPPER_ARM, FOREARM, leftPole);
+    }
+    const Vinv = V.clone().invert();
+    const wristV = wristW.clone().applyMatrix4(Vinv);
+    const palmV = lerpV(wristV, knuckleMid.clone().applyMatrix4(Vinv), 0.45);
+    const thumbBase = lerpV(wristV, palmV, 0.55).add(v(0.012, -0.012, 0.004));
+    const thumbMid = lerpV(thumbBase, H.thumb, 0.5).add(v(0.006, -0.004, -0.006));
+    const left: HandPose = {
+      wrist: leftArm.wrist, palm: toW(palmV), knuckles: H.knuckles.map(toW),
+      fingers: fingersV.map((ch) => ch.map(toW)), thumb: [toW(thumbBase), toW(thumbMid), toW(H.thumb)], pressed: H.pressed,
+    };
 
     // ---- Bow ----
     const bow = this.bowAt(t, idx);
