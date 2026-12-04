@@ -620,85 +620,189 @@ function placeNail(nail: THREE.Mesh, tip: THREE.Vector3, prev: THREE.Vector3, do
   nail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, dir));
 }
 
+/** A trunk section: height, half width, depth to the front, depth to the back, squareness. */
+type Section = [number, number, number, number, number];
+function sectionAt(secs: Section[], y: number): Section {
+  if (y <= secs[0][0]) return secs[0];
+  for (let i = 1; i < secs.length; i++) {
+    if (y <= secs[i][0]) {
+      const a = secs[i - 1], b = secs[i], f = (y - a[0]) / (b[0] - a[0]);
+      return a.map((v, k) => v + (b[k] - v) * f) as Section;
+    }
+  }
+  return secs[secs.length - 1];
+}
+/** A body part lofted through horizontal superellipse sections (+Z is the front), smoothed
+ *  between them, closed at both ends unless `caps` is false. */
+function loftGeometry(secs: Section[], sides: number, caps = true): THREE.BufferGeometry {
+  const rings = (secs.length - 1) * 4 + 1;
+  const y0 = secs[0][0], y1 = secs[secs.length - 1][0];
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const ys: number[] = [];
+  for (let r = 0; r < rings; r++) ys.push(y0 + ((y1 - y0) * r) / (rings - 1));
+  // Smooth the widths with a Catmull-Rom spline through the sections.
+  const curve = (k: number) => new THREE.SplineCurve(secs.map((sct) => new THREE.Vector2(sct[0], sct[k])));
+  const curves = [1, 2, 3, 4].map(curve);
+  const valueAt = (k: number, y: number) => {
+    // find the curve parameter whose x is y (monotone in x)
+    const c = curves[k - 1];
+    let lo = 0, hi = 1;
+    for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; if (c.getPoint(m).x < y) lo = m; else hi = m; }
+    return c.getPoint((lo + hi) / 2).y;
+  };
+  for (const y of ys) {
+    const w = valueAt(1, y), f = valueAt(2, y), b = valueAt(3, y), q = valueAt(4, y);
+    for (let i = 0; i < sides; i++) {
+      const th = (i / sides) * Math.PI * 2;
+      const c = Math.cos(th), sn = Math.sin(th);
+      const x = w * Math.sign(c) * Math.pow(Math.abs(c), 2 / q);
+      const z = (sn >= 0 ? f : b) * Math.sign(sn) * Math.pow(Math.abs(sn), 2 / q);
+      pos.push(x, y, z);
+    }
+  }
+  for (let r = 0; r < rings - 1; r++) {
+    for (let i = 0; i < sides; i++) {
+      const a = r * sides + i, bb = r * sides + ((i + 1) % sides), c = a + sides, d = bb + sides;
+      idx.push(a, c, bb, bb, c, d);
+    }
+  }
+  if (caps) {
+    const bottom = pos.length / 3; pos.push(0, ys[0], 0);
+    const top = pos.length / 3; pos.push(0, ys[rings - 1], 0);
+    for (let i = 0; i < sides; i++) {
+      const n = (i + 1) % sides;
+      idx.push(bottom, i, n);
+      idx.push(top, (rings - 1) * sides + n, (rings - 1) * sides + i);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+/** A round tube along a curve with a radius that changes along it, closed at the far end. */
+function sweepGeometry(path: THREE.Curve<THREE.Vector3>, radius: (t: number) => number, segs: number, sides: number) {
+  const frames = path.computeFrenetFrames(segs, false);
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let s = 0; s <= segs; s++) {
+    const t = s / segs, p = path.getPointAt(t), r = radius(t);
+    const n = frames.normals[s], bn = frames.binormals[s];
+    for (let i = 0; i < sides; i++) {
+      const th = (i / sides) * Math.PI * 2;
+      pos.push(p.x + r * (Math.cos(th) * n.x + Math.sin(th) * bn.x), p.y + r * (Math.cos(th) * n.y + Math.sin(th) * bn.y), p.z + r * (Math.cos(th) * n.z + Math.sin(th) * bn.z));
+    }
+  }
+  for (let s = 0; s < segs; s++) {
+    for (let i = 0; i < sides; i++) {
+      const a = s * sides + i, b = s * sides + ((i + 1) % sides), c = a + sides, d = b + sides;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  const end = pos.length / 3, pe = path.getPointAt(1);
+  pos.push(pe.x, pe.y, pe.z);
+  for (let i = 0; i < sides; i++) idx.push(end, segs * sides + ((i + 1) % sides), segs * sides + i);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A man's lace-up shoe, about 28 cm long: rounded heel, high instep, a toe that narrows
+ *  and drops, a thin sole. Lofted from heel to toe; the origin is under the heel. */
+const SHOE = (() => {
+  // [along the foot, half width, depth to the sole, height above the sole, squareness]
+  const g = loftGeometry([
+    [0, 0.022, 0.012, 0.03, 2.2], [0.02, 0.036, 0.012, 0.062, 2.6], [0.07, 0.039, 0.012, 0.078, 2.8],
+    [0.13, 0.043, 0.012, 0.068, 2.8], [0.19, 0.047, 0.012, 0.048, 2.8], [0.24, 0.042, 0.012, 0.034, 2.6],
+    [0.27, 0.028, 0.012, 0.024, 2.4], [0.285, 0.01, 0.01, 0.015, 2.2],
+  ], 32);
+  g.rotateX(Math.PI / 2); // length along +Z; the 'front' depth becomes the sole, below
+  g.translate(0, 0.012, 0);
+  return g;
+})();
+
 export function buildPlayer() {
   const g = new THREE.Group();
   g.name = 'player';
   const add = <T extends THREE.Object3D>(m: T) => { m.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; }); g.add(m); return m; };
 
-  // Legs: thigh from the hip joint to the knee, shin to the ankle. A player's stance: feet
-  // about shoulder width apart, the left foot a little forward, toes turned slightly out,
-  // knees soft rather than locked.
+  // Legs: trouser legs that hang from the hip and taper to the hem, over a slight knee
+  // bend. A player's stance: feet about shoulder width apart, the left foot a little
+  // forward, toes turned slightly out, knees soft rather than locked.
   for (const x of [-0.092, 0.092]) {
     const fwd = x > 0 ? 0.07 : 0;
-    const hip = V3(x, 0.885, 0), knee = V3(x * 1.12, 0.49, 0.02 + fwd * 0.5), ankle = V3(x * 1.2, 0.085, fwd);
-    // Trousers: straight legs, a little looser than the leg inside them.
-    const thigh = new Limb(0.06, MATS.trousers, 0.08, 22); thigh.set(knee, hip); add(thigh);
-    const shin = new Limb(0.047, MATS.trousers, 0.058, 22); shin.set(ankle, knee); add(shin);
-    const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.095, 0.075, 0.26, 4, 0.035), MATS.shoes);
-    shoe.position.set(x * 1.24, 0.037, 0.055 + fwd);
-    shoe.rotation.y = x > 0 ? 0.22 : -0.18;
+    const hip = V3(x, 0.9, -0.005), knee = V3(x * 1.1, 0.49, 0.022 + fwd * 0.5), ankle = V3(x * 1.2, 0.07, fwd);
+    const path = new THREE.CatmullRomCurve3([hip, hip.clone().lerp(knee, 0.5).add(V3(0, 0, 0.012)), knee, knee.clone().lerp(ankle, 0.5).add(V3(0, 0, -0.006)), ankle]);
+    const leg = new THREE.Mesh(sweepGeometry(path, (t) => {
+      // thigh, knee, a fuller calf, and the hem falling over the shoe
+      const r = [[0, 0.092], [0.18, 0.085], [0.5, 0.068], [0.62, 0.066], [0.8, 0.063], [1, 0.06]];
+      for (let i = 1; i < r.length; i++) if (t <= r[i][0]) return r[i - 1][1] + (r[i][1] - r[i - 1][1]) * (t - r[i - 1][0]) / (r[i][0] - r[i - 1][0]);
+      return 0.06;
+    }, 40, 24), MATS.trousers);
+    add(leg);
+    const shoe = new THREE.Mesh(SHOE, MATS.shoes);
+    shoe.position.set(x * 1.22, 0, fwd - 0.07);
+    shoe.rotation.y = x > 0 ? 0.2 : -0.16;
     add(shoe);
   }
-  const pelvisProf = [[0, 0.83], [0.07, 0.835], [0.145, 0.87], [0.162, 0.92], [0.158, 0.98], [0.151, 1.03], [0, 1.04]]
-    .map(([r, y]) => new THREE.Vector2(r, y));
-  const pelvis = new THREE.Mesh(new THREE.LatheGeometry(pelvisProf, 40), MATS.trousers);
-  pelvis.scale.set(1, 1, 0.66);
-  add(pelvis);
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.009, 8, 40), MATS.shoes);
-  belt.rotation.x = Math.PI / 2; belt.scale.set(1, 0.66, 1); belt.position.y = 1.0;
+  // Trunk: one lofted surface. Sections (height, half width, depth to the front, depth to
+  // the back, squareness) from the seat up through the waist, the chest and the armpits to
+  // sloping shoulders and the base of the neck. Adult proportions: about 37 cm across the
+  // chest, 30 cm at the waist, 34 cm across the hips; the chest deeper in front, the seat
+  // fuller behind.
+  const TROUSERS: Section[] = [
+    [0.8, 0.05, 0.04, 0.05, 2.2], [0.845, 0.15, 0.08, 0.1, 2.5], [0.9, 0.171, 0.09, 0.108, 2.6],
+    [0.95, 0.165, 0.09, 0.098, 2.6], [1.0, 0.152, 0.088, 0.091, 2.5], [1.02, 0.15, 0.088, 0.09, 2.5],
+  ];
+  const SHIRT: Section[] = [
+    [0.995, 0.146, 0.083, 0.086, 2.5], [1.05, 0.148, 0.09, 0.088, 2.5], [1.12, 0.153, 0.098, 0.09, 2.6],
+    [1.2, 0.162, 0.106, 0.094, 2.8], [1.27, 0.173, 0.11, 0.098, 3], [1.33, 0.181, 0.106, 0.1, 3.1],
+    [1.365, 0.184, 0.095, 0.097, 3], [1.392, 0.172, 0.083, 0.087, 2.8], [1.418, 0.13, 0.068, 0.074, 2.5],
+    [1.445, 0.072, 0.054, 0.058, 2.2],
+  ];
+  add(new THREE.Mesh(loftGeometry(TROUSERS, 48), MATS.trousers));
+  add(new THREE.Mesh(loftGeometry(SHIRT, 48), MATS.shirt));
+  const belt = new THREE.Mesh(loftGeometry([[0.982, 0.1535, 0.0895, 0.0925, 2.5], [1.012, 0.1525, 0.0895, 0.0915, 2.5]].map(
+    ([y, w, f, b, q]) => [y, w + 0.004, f + 0.004, b + 0.004, q] as Section), 48, false), MATS.shoes);
   add(belt);
-  // Torso: hips, a narrower waist, the chest widening to the armpits, then sloping in to
-  // the base of the neck; a lathe profile flattened front to back.
-  const TORSO_Y = 0.92, TORSO_DEPTH = 0.62;
-  const prof = [[0, 0], [0.15, 0], [0.152, 0.05], [0.143, 0.14], [0.148, 0.22], [0.162, 0.3], [0.17, 0.37], [0.166, 0.425],
-    [0.148, 0.47], [0.112, 0.502], [0.06, 0.523], [0, 0.53]];
-  const radiusAt = (y: number) => {
-    const h = y - TORSO_Y;
-    for (let i = 1; i < prof.length; i++) {
-      if (h <= prof[i][1]) { const f = (h - prof[i - 1][1]) / (prof[i][1] - prof[i - 1][1]); return prof[i - 1][0] + (prof[i][0] - prof[i - 1][0]) * f; }
-    }
-    return 0;
-  };
-  const torso = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x, y)), 48), MATS.shirt);
-  torso.scale.set(1, 1, TORSO_DEPTH);
-  torso.position.set(0, TORSO_Y, 0);
-  add(torso);
+  const frontAt = (y: number) => sectionAt(SHIRT, y)[2];
   // Shirt front: a placket following the chest, with buttons.
   const placketPts: THREE.Vector3[] = [];
-  for (let y = 1.0; y <= 1.36; y += 0.02) placketPts.push(V3(0, y, radiusAt(y) * TORSO_DEPTH + 0.0012));
+  for (let y = 1.02; y <= 1.4; y += 0.02) placketPts.push(V3(0, y, frontAt(y) + 0.0012));
   const placket = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(placketPts), 24, 0.009, 4, false), MATS.shirtDark);
   add(placket);
   for (let i = 0; i < 5; i++) {
-    const y = 1.04 + i * 0.075;
+    const y = 1.06 + i * 0.075;
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.002, 10), MATS.collar);
     b.rotation.x = Math.PI / 2;
-    b.position.set(0, y, radiusAt(y) * TORSO_DEPTH + 0.0105);
+    b.position.set(0, y, frontAt(y) + 0.0105);
     g.add(b);
   }
-  // Sloping shoulders: from the base of the neck out to each shoulder joint.
-  for (const sj of [RIG.leftShoulder, RIG.rightShoulder]) {
-    const trap = new Limb(0.042, MATS.shirt, 0.046, 20);
-    trap.set(V3(Math.sign(sj.x) * 0.05, 1.432, -0.012), sj.clone().add(V3(-Math.sign(sj.x) * 0.012, 0.01, -0.008)));
-    add(trap);
-  }
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.012, 10, 28, Math.PI * 1.6), MATS.collar);
-  collar.rotation.set(Math.PI / 2, 0, Math.PI * 0.7);
-  collar.position.set(0, 1.432, 0.006);
-  add(collar);
   for (const s of [RIG.leftShoulder, RIG.rightShoulder]) {
-    // Deltoid: rounds the top of the arm over the joint.
-    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.05, 24, 16), MATS.shirt);
-    sh.scale.set(1.04, 1, 1.12);
-    sh.position.copy(s).add(V3(Math.sign(s.x) * 0.005, 0.004, 0));
+    // Deltoid: rounds the top of the arm over the joint, in line with the shoulder.
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.048, 24, 16), MATS.shirt);
+    sh.scale.set(0.96, 0.92, 1.06);
+    sh.position.copy(s).add(V3(-Math.sign(s.x) * 0.002, 0.002, 0));
     add(sh);
   }
 
   // Neck and head (placed so the jaw rests on the chin rest).
-  // Neck: about 10 cm across; it leans with the head towards the chin rest.
-  const neck = new Limb(0.05, MATS.skin, 0.045, 24);
+  // Neck: about 11 cm across; it leans with the head towards the chin rest.
+  const neck = new Limb(0.058, MATS.skin, 0.05, 24);
   const headPos = RIG.head;
-  neck.set(V3(0.01, 1.41, 0.0), headPos.clone().add(V3(-0.008, -0.07, -0.022).applyQuaternion(RIG.headQuat)));
+  const neckBase = V3(0.008, 1.425, -0.004);
+  const neckTop = headPos.clone().add(V3(-0.008, -0.07, -0.022).applyQuaternion(RIG.headQuat));
+  neck.set(neckBase, neckTop);
   add(neck);
+  // A standing shirt collar round the base of the neck.
+  const collar = new Limb(0.066, MATS.shirt, 0.062, 28);
+  collar.set(neckBase, neckBase.clone().lerp(neckTop, 0.36));
+  collar.caps[1].visible = false;
+  add(collar);
   const head = new THREE.Group();
   head.position.copy(headPos);
   head.quaternion.copy(RIG.headQuat);
@@ -745,9 +849,9 @@ export function buildPlayer() {
   add(head);
 
   // Arms: sleeves to the wrist with a white cuff; hands posed per frame.
-  const lUpper = new Limb(0.042, MATS.shirt, 0.034, 20), lFore = new Limb(0.035, MATS.shirt, 0.027, 20);
-  const rUpper = new Limb(0.042, MATS.shirt, 0.034, 20), rFore = new Limb(0.035, MATS.shirt, 0.027, 20);
-  const lCuff = new Limb(0.0295, MATS.collar, 0.0285, 20), rCuff = new Limb(0.0295, MATS.collar, 0.0285, 20);
+  const lUpper = new Limb(0.047, MATS.shirt, 0.038, 20), lFore = new Limb(0.038, MATS.shirt, 0.029, 20);
+  const rUpper = new Limb(0.047, MATS.shirt, 0.038, 20), rFore = new Limb(0.038, MATS.shirt, 0.029, 20);
+  const lCuff = new Limb(0.0312, MATS.collar, 0.0298, 20), rCuff = new Limb(0.0312, MATS.collar, 0.0298, 20);
   for (const c of [lCuff, rCuff]) for (const cap of c.caps) cap.visible = false;
   [lUpper, lFore, rUpper, rFore, lCuff, rCuff].forEach((m) => g.add(m));
   const left = makeHand(g);
@@ -758,6 +862,8 @@ export function buildPlayer() {
   return {
     group: g,
     head,
+    /** Hidden with the head in close-ups where it would block the camera. */
+    neck,
     poseArms(l: ArmPose, r: ArmPose, rightWrist: THREE.Vector3) {
       lUpper.set(l.shoulder, l.elbow);
       const lw = l.elbow.clone().lerp(l.wrist, 0.9);

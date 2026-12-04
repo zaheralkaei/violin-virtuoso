@@ -323,6 +323,7 @@ export class Stage {
       const cam = pane.view === 'free' ? this.freeCam : pane.cam;
       // Cut-away: the head would block the bow close-up and sits on the eye camera.
       this.player.head.visible = pane.view !== 'bow' && pane.view !== 'eye';
+      this.player.neck.visible = this.player.head.visible;
       // String names help on the fingerboard; elsewhere they only clutter the bow.
       const names = this.overlays.names && (pane.view === 'fingerboard' || pane.view === 'free');
       for (const sp of this.nameSprites) sp.visible = names;
